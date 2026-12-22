@@ -1,0 +1,131 @@
+import AppKit
+import AppifierCore
+import WebKit
+
+/// Lets the end-to-end test drive the real app.
+///
+/// Only apps built with `--automation` start it, because it can read everything
+/// the page shows. It listens on the unix socket named in the environment; each
+/// line is a JSON request and gets one line of JSON back.
+@MainActor
+final class AutomationServer {
+    /// The last error the app showed to the user.
+    var lastError: NSError?
+
+    private var source: (any DispatchSourceRead)?
+
+    init?() {
+        guard let path = ProcessInfo.processInfo.environment["APPIFIER_AUTOMATION_SOCKET"] else { return nil }
+        let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        guard listener >= 0, path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+        unlink(path)
+        let bound = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard bound == 0, chmod(path, 0o600) == 0, listen(listener, 8) == 0 else { return nil }
+
+        let source = DispatchSource.makeReadSource(fileDescriptor: listener, queue: .main)
+        source.setEventHandler { [weak self] in
+            let connection = accept(listener, nil, nil)
+            guard connection >= 0 else { return }
+            let handle = FileHandle(fileDescriptor: connection, closeOnDealloc: true)
+            Task { await self?.serve(handle) }
+        }
+        source.resume()
+        self.source = source
+    }
+
+    private func serve(_ connection: FileHandle) async {
+        do {
+            for try await line in connection.bytes.lines {
+                let answer: [String: Any]
+                do {
+                    let request = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] ?? [:]
+                    answer = ["result": try await perform(request)]
+                } catch {
+                    let details = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String
+                    answer = ["error": details ?? "\(error)"]
+                }
+                var data = try JSONSerialization.data(withJSONObject: answer)
+                data.append(UInt8(ascii: "\n"))
+                try connection.write(contentsOf: data)
+            }
+        } catch {}  // The script went away.
+    }
+
+    private var document: LibraryDocument? { NSDocumentController.shared.documents.first as? LibraryDocument }
+
+    private func perform(_ request: [String: Any]) async throws -> Any {
+        func argument(_ name: String) throws -> String {
+            guard let value = request[name] as? String else { throw UserFacingError("missing \(name)") }
+            return value
+        }
+        switch request["command"] as? String {
+        case "create":
+            try await (NSDocumentController.shared as? LibraryDocumentController)?.createLibrary(at: URL(filePath: argument("path")))
+        case "state":
+            return await state()
+        case "javascript":
+            guard let webView = document?.windowController?.browser?.webView else { throw UserFacingError("no page") }
+            return try await webView.callAsyncJavaScript(argument("code"), contentWorld: .page) ?? NSNull()
+        case "screenshot":
+            try await screenshot(to: URL(filePath: argument("path")))
+        case "crash":
+            try await document?.session?.crash(service: argument("service"))
+        case "close":
+            document?.windowController?.window?.performClose(nil)
+        default:
+            throw UserFacingError("unknown command")
+        }
+        return true
+    }
+
+    private func state() async -> [String: Any] {
+        var result: [String: Any] = ["pid": getpid(), "alert": lastError?.localizedDescription ?? "", "alertDetail": lastError?.localizedRecoverySuggestion ?? ""]
+        guard let document, let session = document.session else {
+            result["state"] = "none"
+            return result
+        }
+        switch session.state {
+        case .starting(let message, let detail, let fraction):
+            result["state"] = "starting"
+            result["message"] = "\(message) \(detail)"
+            result["fraction"] = fraction ?? NSNull()
+        case .running(let transport):
+            result["state"] = "running"
+            result["port"] = (transport as? LoopbackProxy)?.port ?? 0
+        case .failed(let error):
+            result["state"] = "failed"
+            result["message"] = "\(error.message)\n\(error.detail)"
+        case .stopping: result["state"] = "stopping"
+        case .stopped: result["state"] = "stopped"
+        }
+        result["logs"] = session.logDirectory.path(percentEncoded: false)
+        result["services"] = await session.serviceStatuses.mapValues { status in
+            ["phase": "\(status.phase)", "health": status.health.rawValue, "restarts": status.restarts] as [String: Any]
+        }
+        result["downloads"] = document.windowController?.browser?.finishedDownloads.map { $0.path(percentEncoded: false) } ?? []
+        return result
+    }
+
+    /// Draws the window, title bar included, without screen recording rights.
+    private func screenshot(to file: URL) async throws {
+        guard let controller = document?.windowController, let frame = controller.window?.contentView?.superview,
+            let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds)
+        else { throw UserFacingError("no window") }
+        frame.cacheDisplay(in: frame.bounds, to: image)
+        if let webView = controller.browser?.webView {
+            // Web content is drawn by another process and has to be added.
+            let page = try await webView.takeSnapshot(configuration: nil)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+            page.draw(in: webView.convert(webView.bounds, to: frame))
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        guard let data = image.representation(using: .png, properties: [:]) else { throw UserFacingError("no image") }
+        try data.write(to: file)
+    }
+}
