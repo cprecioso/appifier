@@ -95,8 +95,9 @@ public final class LoopbackProxy: FrontendTransport {
                     try await outbound.write(Reply.succeeded.buffer)
                     try await withThrowingTaskGroup(of: Void.self) { group in
                         group.addTask {
+                            // Also after an error, or the web view would wait forever.
+                            defer { outbound.finish() }
                             for try await data in pageInbound { try await outbound.write(data) }
-                            outbound.finish()
                         }
                         while let data = try await reader.next() { try await pageOutbound.write(data) }
                         pageOutbound.finish()

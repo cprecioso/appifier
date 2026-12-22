@@ -209,12 +209,14 @@ final class ServicePod: Sendable {
                     }
                 }
             }
-            try await group.waitForAll()
+            // Not waitForAll, which only throws once every task has ended.
+            for try await _ in group {}
         }
     }
 
     private func failure(of service: String) -> UserFacingError {
-        UserFacingError("The service “\(service)” keeps stopping.", detail: recentLog(of: service))
+        let isRetrying = (status[service]?.value.restarts ?? 0) > 0
+        return UserFacingError("The service “\(service)” \(isRetrying ? "keeps stopping" : "failed").", detail: recentLog(of: service))
     }
 
     private func recentLog(of service: String) -> String {
