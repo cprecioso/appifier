@@ -1,0 +1,9 @@
+# docker-compose.yml and .env (example.env) are the official files, unchanged, from
+# https://github.com/immich-app/immich/releases/tag/v4.0.1
+name: Immich
+compose: docker-compose.yml
+secrets:
+  - DB_PASSWORD
+# To download the machine learning models the first time they are needed.
+internet: true
+memory_mib: 6144

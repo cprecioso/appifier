@@ -1,0 +1,6 @@
+# compose.yaml is the official file, unchanged, from
+# https://github.com/usememos/memos/tree/v26.11.3
+name: Memos
+compose:
+  - compose.yaml
+  - compose.override.yaml

@@ -1,0 +1,10 @@
+# docker-compose.yml is the official file, unchanged, from
+# https://github.com/karakeep-app/karakeep/tree/v0.36.0/docker
+name: Karakeep
+compose: docker-compose.yml
+secrets:
+  - NEXTAUTH_SECRET
+  - MEILI_MASTER_KEY
+# To save the content of bookmarked pages.
+internet: true
+memory_mib: 4096

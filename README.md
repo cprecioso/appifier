@@ -25,6 +25,8 @@ compose: docker-compose.yml
 secrets: [APP_SECRET_KEY]  # variables that get a random value in every document
 ```
 
+[examples](examples) has working configs for Paperless, Karakeep, Immich and Memos, all with the official compose files. If a compose file needs changes, list a second one after it (`compose: [docker-compose.yml, compose.override.yaml]`), as [Memos](examples/memos) does. A `.env` file next to the compose file is used too, and `${APPIFIER_URL}` is the address of the page, for services that must know it.
+
 `./appifier check <config>` says whether a compose file is supported and, if not, lists every reason. All settings are described in [internal/config/config.go](internal/config/config.go). These matter most:
 
 | Setting | Default | |
@@ -43,7 +45,7 @@ secrets: [APP_SECRET_KEY]  # variables that get a random value in every document
 - Not supported: building images, Intel-only images, mounts from outside the compose folder, existing configuration files as mounts, compose `configs` and `secrets`, extra capabilities, devices, host networking, the Docker socket.
 - Folders such as `./consume` live inside the document and cannot be opened from Finder.
 - Documents cannot be kept in iCloud Drive or on network drives.
-- With `internet: true`, macOS listens on port 53 while a document is open, and programs on this Mac that have Local Network permission may be able to connect to the services directly.
+- With `internet: true`, a firewall blocks all connections to the services from outside, but the services can connect to this Mac and the local network. While a document is open, macOS itself also listens on port 53 (DNS) on all addresses of the Mac.
 - An app keeps the image versions it was built with. Build it again to update them. There is no way back after a service has upgraded its data, so copy the document first.
 
 ## Tests
@@ -56,6 +58,12 @@ checks/crash_safety.py "build/check/Appifier Check.app"   # crash safety, ports,
 
 ./appifier build --automation --output build/check examples/paperless/appifier.yaml
 checks/paperless.py "build/check/Paperless Check.app"     # the whole app, end to end
+
+./appifier build --automation --output build/check checks/fixture/appifier-online.yaml
+checks/internet_access.py "build/check/Appifier Online Check.app"   # the firewall
+
+./appifier build --automation --output build/check examples/immich/appifier.yaml
+checks/examples.py immich "build/check/Immich Check.app"  # also for karakeep and memos
 ```
 
 `--automation` makes a separate test app that scripts can control. It shares nothing with the real one. Do not use it for real data.

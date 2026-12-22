@@ -1,0 +1,7 @@
+# The official file keeps the data in ~/.memos. This keeps it in the document.
+services:
+  memos:
+    volumes:
+      - data:/var/opt/memos
+volumes:
+  data:
