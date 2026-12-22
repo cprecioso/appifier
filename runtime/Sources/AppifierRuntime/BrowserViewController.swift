@@ -7,25 +7,27 @@ import WebKit
 final class BrowserViewController: NSViewController {
     let webView: WKWebView
     private let home: URL
+    private let downloadsDirectory: URL
     /// Windows the page opened, such as previews and print views.
     private var popups: [NSWindow] = []
     private(set) var downloads: [WKDownload: URL] = [:]
     /// Where finished downloads went, newest last.
     private(set) var finishedDownloads: [URL] = []
 
-    convenience init(transport: any FrontendTransport, storeIdentifier: UUID, isInspectable: Bool) {
+    convenience init(transport: any FrontendTransport, storeIdentifier: UUID, downloadsDirectory: URL, isInspectable: Bool) {
         // Every document has its own cookies and storage.
         let store = WKWebsiteDataStore(forIdentifier: storeIdentifier)
         transport.configure(store)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
-        self.init(configuration: configuration, home: transport.url)
+        self.init(configuration: configuration, home: transport.url, downloadsDirectory: downloadsDirectory)
         webView.isInspectable = isInspectable
         webView.load(URLRequest(url: home))
     }
 
-    private init(configuration: WKWebViewConfiguration, home: URL) {
+    private init(configuration: WKWebViewConfiguration, home: URL, downloadsDirectory: URL) {
         self.home = home
+        self.downloadsDirectory = downloadsDirectory
         webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1000, height: 700), configuration: configuration)
         super.init(nibName: nil, bundle: nil)
         webView.navigationDelegate = self
@@ -95,7 +97,7 @@ extension BrowserViewController: WKNavigationDelegate {
 
 extension BrowserViewController: WKDownloadDelegate {
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
-        let url = Self.unusedURL(in: .downloadsDirectory, name: suggestedFilename)
+        let url = await Self.unusedURL(in: downloadsDirectory, name: suggestedFilename)
         downloads[download] = url
         return url
     }
@@ -112,7 +114,9 @@ extension BrowserViewController: WKDownloadDelegate {
         presentError(UserFacingError("The download failed.", detail: error.localizedDescription))
     }
 
-    private static func unusedURL(in directory: URL, name: String) -> URL {
+    /// Not on the main thread: macOS asks the user before it lets an app look in
+    /// the Downloads folder, and blocks the caller until they answer.
+    @concurrent private nonisolated static func unusedURL(in directory: URL, name: String) async -> URL {
         let base = URL(filePath: name)
         var candidate = directory.appending(path: name)
         var number = 2
@@ -143,7 +147,7 @@ extension BrowserViewController: WKUIDelegate {
             NSWorkspace.shared.open(url)
             return nil
         }
-        let child = BrowserViewController(configuration: configuration, home: home)
+        let child = BrowserViewController(configuration: configuration, home: home, downloadsDirectory: downloadsDirectory)
         let window = NSWindow(contentViewController: child)
         window.isReleasedWhenClosed = false
         window.isRestorable = false

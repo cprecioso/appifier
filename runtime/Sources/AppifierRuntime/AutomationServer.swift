@@ -9,8 +9,18 @@ import WebKit
 /// line is a JSON request and gets one line of JSON back.
 @MainActor
 final class AutomationServer {
-    /// The last error the app showed to the user.
-    var lastError: NSError?
+    /// Notes an error that the app is about to show. It goes in a file next to the
+    /// socket, because the app does not answer requests while an alert is open.
+    func record(alert: NSError) {
+        guard let path = ProcessInfo.processInfo.environment["APPIFIER_AUTOMATION_SOCKET"] else { return }
+        let text = [alert.localizedDescription, alert.localizedRecoverySuggestion].compactMap(\.self).joined(separator: "\n")
+        try? Data(text.utf8).write(to: URL(filePath: path + ".alert"), options: .atomic)
+    }
+
+    /// Nobody is there to allow access to the real one.
+    static var downloadsDirectory: URL {
+        ProcessInfo.processInfo.environment["APPIFIER_DOWNLOADS"].map { URL(filePath: $0) } ?? .downloadsDirectory
+    }
 
     private var source: (any DispatchSourceRead)?
 
@@ -84,7 +94,7 @@ final class AutomationServer {
     }
 
     private func state() async -> [String: Any] {
-        var result: [String: Any] = ["pid": getpid(), "alert": lastError?.localizedDescription ?? "", "alertDetail": lastError?.localizedRecoverySuggestion ?? ""]
+        var result: [String: Any] = ["pid": getpid()]
         guard let document, let session = document.session else {
             result["state"] = "none"
             return result
@@ -109,6 +119,13 @@ final class AutomationServer {
         }
         result["downloads"] = document.windowController?.browser?.finishedDownloads.map { $0.path(percentEncoded: false) } ?? []
         return result
+    }
+
+    /// Makes pages work normally although nobody can see them, for example because
+    /// the screen is locked. WebKit would pause their animations and drawing.
+    static func keepActive(_ webView: WKWebView) {
+        let key = "windowOcclusionDetectionEnabled"  // Not public, so only for tests.
+        if webView.responds(to: Selector(("_setWindowOcclusionDetectionEnabled:"))) { webView.setValue(false, forKey: key) }
     }
 
     /// Draws the window, title bar included, without screen recording rights.

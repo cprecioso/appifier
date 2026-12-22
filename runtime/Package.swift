@@ -33,8 +33,6 @@ let package = Package(
             name: "AppifierMakeDisk",
             dependencies: [.product(name: "ContainerizationEXT4", package: "containerization")]
         ),
-        // Automated checks that need real virtual machines. See checks/.
-        .executableTarget(name: "AppifierChecks", dependencies: ["AppifierCore"]),
         .testTarget(name: "AppifierCoreTests", dependencies: ["AppifierCore"]),
     ]
 )

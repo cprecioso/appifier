@@ -30,14 +30,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // With a control script in charge, wait for its instructions.
         if automation != nil || environment.manifest.automation { return true }
         if let recent = NSDocumentController.shared.recentDocumentURLs.first, (try? recent.checkResourceIsReachable()) == true {
-            NSDocumentController.shared.openDocument(withContentsOf: recent, display: true) { [weak self] document, _, error in
-                if let error { NSApp.presentError(error) }
-                if document == nil { self?.showWelcome() }
-            }
+            open(recent)
         } else {
             showWelcome()
         }
         return true
+    }
+
+    /// Called for documents that are opened in Finder.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { open(url) }
+    }
+
+    private func open(_ url: URL) {
+        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { [weak self] _, _, error in
+            guard let error else { return }
+            NSApp.presentError(error)
+            // Do not leave the user with an app without windows.
+            if self?.documents.isEmpty == true { self?.showWelcome() }
+        }
     }
 
     func showWelcome() {
@@ -53,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, willPresentError error: any Error) -> any Error {
-        automation?.lastError = error as NSError
+        automation?.record(alert: error as NSError)
         return error
     }
 

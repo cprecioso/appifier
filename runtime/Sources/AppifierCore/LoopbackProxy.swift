@@ -18,7 +18,7 @@ public final class LoopbackProxy: FrontendTransport {
 
     public let url: URL
     public let port: Int
-    private let password: String
+    let password: String
     private let server: Task<Void, Never>
 
     private init(url: URL, port: Int, password: String, server: Task<Void, Never>) {

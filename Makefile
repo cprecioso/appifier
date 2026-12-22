@@ -21,8 +21,7 @@ guest:
 
 runtime:
 	@mkdir -p $(SUPPORT)
-	@cd runtime && xcrun swift build --configuration release --quiet --product AppifierRuntime
-	@cd runtime && xcrun swift build --configuration release --quiet --product AppifierMakeDisk
+	@cd runtime && xcrun swift build --configuration release --quiet
 	@cp $(SWIFT_BIN)/AppifierRuntime $(SWIFT_BIN)/AppifierMakeDisk runtime/runtime.entitlements $(SUPPORT)/
 
 # The kernel that Apple's containerization project recommends. It is checked on

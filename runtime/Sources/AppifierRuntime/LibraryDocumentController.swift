@@ -16,6 +16,31 @@ final class LibraryDocumentController: NSDocumentController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    // MARK: Type
+    // The app has one type of document. Another app may have registered the same
+    // file extension under its own type, and macOS then reports that one.
+
+    private var typeIdentifier: String { "\(environment.manifest.app.identifier).document" }
+
+    private var contentTypes: [UTType] {
+        [UTType(typeIdentifier), UTType(filenameExtension: environment.manifest.app.documentExtension, conformingTo: .package)].compactMap(\.self)
+    }
+
+    override func typeForContents(of url: URL) throws -> String {
+        guard url.pathExtension.lowercased() == environment.manifest.app.documentExtension.lowercased() else {
+            return try super.typeForContents(of: url)
+        }
+        return typeIdentifier
+    }
+
+    override func beginOpenPanel(_ openPanel: NSOpenPanel, forTypes inTypes: [String]?) async -> Int {
+        openPanel.allowedContentTypes = contentTypes
+        openPanel.allowsMultipleSelection = false
+        return await openPanel.begin().rawValue
+    }
+
+    // MARK: New
+
     override func newDocument(_ sender: Any?) {
         let app = environment.manifest.app
         let panel = NSSavePanel()
@@ -24,7 +49,7 @@ final class LibraryDocumentController: NSDocumentController {
         panel.prompt = "Create"
         panel.nameFieldStringValue = app.documentTypeName
         panel.directoryURL = .documentsDirectory
-        if let type = UTType("\(app.identifier).document") { panel.allowedContentTypes = [type] }
+        if let type = UTType(typeIdentifier) { panel.allowedContentTypes = [type] }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
             do {

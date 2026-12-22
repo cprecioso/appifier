@@ -37,7 +37,12 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
         switch state {
         case .running(let transport):
             guard browser == nil else { return }
-            let browser = BrowserViewController(transport: transport, storeIdentifier: library.copyIdentifier, isInspectable: manifest.automation)
+            let browser = BrowserViewController(
+                transport: transport,
+                storeIdentifier: library.copyIdentifier,
+                downloadsDirectory: manifest.automation ? AutomationServer.downloadsDirectory : .downloadsDirectory,
+                isInspectable: manifest.automation)
+            if manifest.automation { AutomationServer.keepActive(browser.webView) }
             self.browser = browser
             setContent(browser)
         default:

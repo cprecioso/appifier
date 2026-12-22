@@ -18,5 +18,6 @@ public struct UserFacingError: LocalizedError, Sendable {
 
     public var errorDescription: String? { message }
     public var recoverySuggestion: String? { detail.isEmpty ? nil : detail }
-    public var failureReason: String? { recoverySuggestion }
+    /// AppKit writes this after its own "The document could not be opened."
+    public var failureReason: String? { message }
 }
