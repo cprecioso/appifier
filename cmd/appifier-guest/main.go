@@ -1,0 +1,50 @@
+//go:build linux
+
+// appifier-guest is the only Appifier code inside the virtual machine. It is a
+// static binary, mounted read-only into every container, with these jobs:
+//
+//	forward <vsock port>=<host:port>   bridge the Mac to the web service
+//	supervise <config>                 run one service, and restart it
+//	launch <config>                    become the service (used by supervise)
+//	init <command...>                  minimal PID 1, for "init: true"
+//	kill <pid>                         crash a service on purpose, for tests
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+
+	"golang.org/x/sys/unix"
+)
+
+func main() {
+	if len(os.Args) < 3 {
+		fatal("usage: appifier-guest forward|supervise|launch|init|kill <argument>")
+	}
+	switch command, argument := os.Args[1], os.Args[2]; command {
+	case "forward":
+		fatal("%v", forward(argument))
+	case "supervise":
+		os.Exit(supervise(argument))
+	case "launch":
+		launch(argument)
+	case "init":
+		os.Exit(runInit(os.Args[2:]))
+	case "kill":
+		pid, err := strconv.Atoi(argument)
+		if err == nil {
+			err = unix.Kill(pid, unix.SIGKILL)
+		}
+		if err != nil {
+			fatal("kill %s: %v", argument, err)
+		}
+	default:
+		fatal("unknown command %q", command)
+	}
+}
+
+func fatal(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, format+"\n", args...)
+	os.Exit(1)
+}
