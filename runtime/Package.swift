@@ -1,0 +1,40 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+let containerization: [Target.Dependency] = [
+    .product(name: "Containerization", package: "containerization"),
+    .product(name: "ContainerizationEXT4", package: "containerization"),
+    .product(name: "ContainerizationExtras", package: "containerization"),
+    .product(name: "ContainerizationOCI", package: "containerization"),
+]
+
+let package = Package(
+    name: "AppifierRuntime",
+    platforms: [.macOS("26.0")],
+    dependencies: [
+        // Pre-1.0 and breaking between minor versions, so pinned exactly.
+        // Keep `InitImageTag` in internal/images/images.go in step with it.
+        .package(url: "https://github.com/apple/containerization.git", exact: "0.61.0"),
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.80.0"),
+    ],
+    targets: [
+        // Everything except the user interface: document, images, virtual machine, proxy.
+        .target(
+            name: "AppifierCore",
+            dependencies: containerization + [
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
+            ]
+        ),
+        // The generic app that the builder copies into every generated .app.
+        .executableTarget(name: "AppifierRuntime", dependencies: ["AppifierCore"]),
+        // Build-time tool: writes the formatted, empty disk image that new documents start from.
+        .executableTarget(
+            name: "AppifierMakeDisk",
+            dependencies: [.product(name: "ContainerizationEXT4", package: "containerization")]
+        ),
+        // Automated checks that need real virtual machines. See checks/.
+        .executableTarget(name: "AppifierChecks", dependencies: ["AppifierCore"]),
+        .testTarget(name: "AppifierCoreTests", dependencies: ["AppifierCore"]),
+    ]
+)

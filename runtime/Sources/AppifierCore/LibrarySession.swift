@@ -1,0 +1,211 @@
+import Foundation
+import os
+
+/// Runs the services of one open document, from opening to closing.
+public actor LibrarySession {
+    public enum State: Sendable {
+        /// Getting ready. `fraction` is nil when the end cannot be predicted.
+        case starting(message: String, detail: String, fraction: Double?)
+        case running(any FrontendTransport)
+        case failed(UserFacingError)
+        case stopping
+        case stopped
+    }
+
+    /// First-time setup of a big app can take minutes, but not this long.
+    private static let startLimit = Duration.seconds(15 * 60)
+
+    private let resources: AppResources
+    private let paths: AppPaths
+    private let images: ImageLibrary
+    private let library: LibraryPackage
+    private let logger: Logger
+
+    private nonisolated let observedState = Observed(State.starting(message: "Opening…", detail: "", fraction: nil))
+    private var work: Task<Void, Never>?
+    private var pod: ServicePod?
+    private var transport: (any FrontendTransport)?
+    private var scratch: ScratchDirectory?
+    private var isStopping = false
+
+    public init(library: LibraryPackage, resources: AppResources, paths: AppPaths, images: ImageLibrary) {
+        self.library = library
+        self.resources = resources
+        self.paths = paths
+        self.images = images
+        logger = Logger(subsystem: resources.manifest.app.identifier, category: "session")
+    }
+
+    public nonisolated var state: State { observedState.value }
+    public nonisolated var states: AsyncStream<State> { observedState.values() }
+
+    /// Log files of this document's services.
+    public nonisolated var logDirectory: URL { paths.logs.appending(path: library.info.id.uuidString) }
+
+    // MARK: Start
+
+    /// Starts the services. Also starts them again after a failure.
+    public func start() {
+        guard work == nil, !isStopping else { return }
+        work = Task {
+            do {
+                try await launch()
+            } catch {
+                await tearDown()
+                if !isStopping {
+                    let error = UserFacingError("\(resources.manifest.app.name) could not open this library.", cause: error)
+                    logger.error("start failed: \(error.message) \(error.detail)")
+                    set(.failed(error))
+                }
+            }
+            work = nil
+        }
+    }
+
+    private func launch() async throws {
+        let manifest = resources.manifest
+        try FileManager.default.createDirectory(at: logDirectory, withIntermediateDirectories: true)
+        set(.starting(message: "Opening…", detail: "", fraction: nil))
+        let prepared = try await images.prepare(manifest) { [observedState] progress in
+            observedState.update { $0 = Self.describe(progress) }
+        }
+        try Task.checkCancellation()
+
+        set(.starting(message: "Starting…", detail: "", fraction: nil))
+        let scratch = try ScratchDirectory(in: paths.support.appending(path: "running"))
+        self.scratch = scratch
+        let pod = try await ServicePod.boot(resources: resources, images: prepared, library: library, scratch: scratch.url, logs: logDirectory)
+        self.pod = pod
+
+        let host = "\(manifest.app.slug).localhost"
+        try await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask { [observedState] in
+                try await pod.startServices { service in
+                    observedState.update { $0 = .starting(message: "Starting…", detail: service.name, fraction: nil) }
+                }
+                try await FrontendProbe.waitUntilReady(host: host, dial: pod.dial)
+                return true
+            }
+            group.addTask {
+                try await pod.watchForFailures()
+                return false
+            }
+            group.addTask {
+                await pod.waitUntilGone()
+                try Task.checkCancellation()
+                throw Self.goneError
+            }
+            group.addTask {
+                try await Task.sleep(for: Self.startLimit)
+                throw UserFacingError("The page did not appear.", detail: "“\(manifest.frontend.service)” did not answer on port \(manifest.frontend.port).")
+            }
+            while let ready = try await group.next(), !ready {}
+            group.cancelAll()
+        }
+
+        let transport = try await LoopbackProxy.start(host: host, dial: pod.dial)
+        self.transport = transport
+        try? library.record(images: Dictionary(uniqueKeysWithValues: manifest.services.map { ($0.name, $0.image.reference) }))
+        logger.info("running")
+        set(.running(transport))
+        Task { await self.noticeUnexpectedEnd(of: pod) }
+    }
+
+    private static let goneError = UserFacingError(
+        "The virtual machine stopped unexpectedly.", detail: "Your data is safe up to the last completed change. Try opening the library again.")
+
+    private func noticeUnexpectedEnd(of pod: ServicePod) async {
+        await pod.waitUntilGone()
+        guard self.pod === pod, !isStopping else { return }
+        logger.error("the virtual machine is gone")
+        await tearDown()
+        if !isStopping { set(.failed(Self.goneError)) }
+    }
+
+    private static func describe(_ progress: ImageLibrary.Progress) -> State {
+        switch progress.step {
+        case .unpacking:
+            return .starting(message: "Setting up for the first time…", detail: "Unpacking \(progress.image ?? "")", fraction: nil)
+        case .downloading where progress.totalBytes == 0:
+            return .starting(message: "Downloading…", detail: "", fraction: nil)
+        case .downloading:
+            let completed = progress.completedBytes.formatted(.byteCount(style: .file))
+            let total = progress.totalBytes.formatted(.byteCount(style: .file))
+            return .starting(
+                message: "Downloading…", detail: "\(completed) of \(total). This is only needed once.",
+                fraction: Double(progress.completedBytes) / Double(progress.totalBytes))
+        }
+    }
+
+    // MARK: Stop
+
+    /// Shuts the services down and releases the document. Safe to call at any time.
+    public func stop() async {
+        guard !isStopping else {
+            _ = try? await observedState.first { if case .stopped = $0 { true } else { false } }
+            return
+        }
+        isStopping = true
+        set(.stopping)
+        work?.cancel()
+        await work?.value
+        await tearDown()
+        logger.info("stopped")
+        set(.stopped)
+    }
+
+    private func tearDown() async {
+        let (pod, transport) = (pod, transport)
+        self.pod = nil
+        self.transport = nil
+        await transport?.stop()
+        do {
+            try await pod?.stop()
+        } catch {
+            logger.error("stop failed: \(error)")
+        }
+        scratch = nil
+    }
+
+    private func set(_ state: State) { observedState.update { $0 = state } }
+
+    // MARK: Diagnosis
+
+    public var serviceStatuses: [String: ServiceStatus] { pod?.statuses ?? [:] }
+
+    /// For automated tests only.
+    public func crash(service: String) async throws { try await pod?.crash(service) }
+
+    /// For automated tests only. Runs a command and passes on what it prints.
+    public func run(_ command: [String], in service: String, timeout: Double, output: @escaping @Sendable (String) -> Void) async throws -> Int32 {
+        guard let pod else { throw UserFacingError("The library is not running.") }
+        let writer = LineWriter(output)
+        defer { writer.close() }
+        return try await pod.run(command, in: service, timeout: timeout, output: writer, asRoot: true)
+    }
+}
+
+/// Disks of running containers. Removed when closed, and after a crash by the
+/// next launch.
+private final class ScratchDirectory: Sendable {
+    let url: URL
+    private let lock: FileLock
+
+    init(in parent: URL) throws {
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        Self.removeAbandoned(in: parent)
+        url = parent.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        guard let lock = try FileLock(at: url.appending(path: "lock")) else { throw CocoaError(.fileLocking) }
+        self.lock = lock
+    }
+
+    private static func removeAbandoned(in parent: URL) {
+        let entries = (try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)) ?? []
+        for entry in entries where (try? FileLock(at: entry.appending(path: "lock"))) != nil {
+            try? FileManager.default.removeItem(at: entry)
+        }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}

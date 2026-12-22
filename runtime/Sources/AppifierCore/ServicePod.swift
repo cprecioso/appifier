@@ -1,0 +1,318 @@
+import Containerization
+import ContainerizationEXT4
+import ContainerizationExtras
+import ContainerizationOCI
+import ContainerizationOS
+import Foundation
+import SystemPackage
+
+/// The virtual machine of one open document, with every service in it.
+///
+/// Services share the machine's loopback interface and find each other by name
+/// there. The Mac reaches the web page through one vsock port, which is not a
+/// network port and cannot be reached by other programs.
+final class ServicePod: Sendable {
+    private static let bridge = "appifier-bridge"
+    private static let bridgePort: UInt32 = 5000
+    private static let dataVolume = "data"
+    private static let toolsVolume = "tools"
+
+    private let pod: LinuxPod
+    private let services: [Manifest.Service]
+    private let status: [String: Observed<ServiceStatus>]
+    private let logs: [String: ServiceLog]
+    private let internet: InternetAccess
+    private let healthChecks: Observed<[Task<Void, Never>]> = Observed([])
+
+    private init(pod: LinuxPod, services: [Manifest.Service], logs: [String: ServiceLog], internet: InternetAccess) {
+        self.pod = pod
+        self.services = services
+        self.logs = logs
+        self.internet = internet
+        status = Dictionary(uniqueKeysWithValues: services.map { ($0.name, Observed(ServiceStatus())) })
+    }
+
+    // MARK: Boot
+
+    static func boot(
+        resources: AppResources, images: ImageLibrary.Prepared, library: LibraryPackage, scratch: URL, logs directory: URL
+    ) async throws -> ServicePod {
+        let manifest = resources.manifest
+        let services = manifest.services.map { $0.resolving(secrets: library.info.secrets) }
+        let memory = UInt64(manifest.vm.memoryMiB) << 20
+        let internet = manifest.internetAccess ? try InternetAccess.shared() : .none
+        let disk = library.disk.path(percentEncoded: false)
+
+        let manager = DiskSyncVirtualMachineManager(
+            base: VZVirtualMachineManager(
+                kernel: Kernel(path: resources.kernel, platform: .linuxArm),
+                initialFilesystem: .block(format: "ext4", source: images.guestSystem.path(percentEncoded: false), destination: "/", options: ["ro"])
+            ),
+            disk: disk,
+            mode: manifest.diskSync
+        )
+        let tools = scratch.appending(path: "tools.ext4")
+        let bridgeRoot = scratch.appending(path: "bridge.ext4")
+        try makeToolsDisk(at: tools, guestProgram: resources.guestProgram)
+        try FileManager.default.copyItem(at: tools, to: bridgeRoot)
+
+        // The pod's name must differ from every service's: the framework keeps
+        // the disks of both in one table.
+        let pod = try LinuxPod("appifier-pod", vmm: manager, vm: VMResources(cpus: manifest.vm.cpus, memoryInBytes: memory)) { pod in
+            pod.interfaces = internet.interfaces
+            pod.dns = internet.dns
+            pod.volumes = [
+                .init(name: dataVolume, source: .diskImage(path: library.disk), format: "ext4"),
+                .init(name: toolsVolume, source: .diskImage(path: tools, readOnly: true), format: "ext4"),
+            ]
+            pod.hosts = Hosts(entries: [
+                .localHostIPV4(), .init(ipAddress: "127.0.0.1", hostnames: Array(Set(services.flatMap(\.hostnames))).sorted()),
+            ])
+            pod.bootLog = .file(path: directory.appending(path: "system.log"), append: false)
+        }
+
+        let logs = Dictionary(uniqueKeysWithValues: services.map { ($0.name, ServiceLog(url: directory.appending(path: "\($0.name).log"))) })
+        let result = ServicePod(pod: pod, services: services, logs: logs, internet: internet)
+
+        try await pod.addContainer(bridge, rootfs: disposable(bridgeRoot)) { container in
+            container.process.arguments = ["/appifier-guest", "forward", "\(bridgePort)=127.0.0.1:\(manifest.frontend.port)"]
+            container.memoryInBytes = 64 << 20
+        }
+        for service in services {
+            guard let image = images.images[service.image.reference] else { continue }
+            let root = scratch.appending(path: "\(service.name).ext4")
+            _ = try await images.snapshots.clone(image, to: root)
+            try await result.add(service, root: root, memory: memory, cpus: manifest.vm.cpus)
+        }
+        try await pod.create()
+        do {
+            try await pod.startContainer(bridge)
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
+        return result
+    }
+
+    /// Container file systems start fresh every time, so flushing them is waste.
+    private static func disposable(_ disk: URL) -> Containerization.Mount {
+        .block(
+            format: "ext4", source: disk.path(percentEncoded: false), destination: "/",
+            runtimeOptions: ["vzDiskImageSynchronizationMode=none"])
+    }
+
+    /// A small disk with the guest program. It doubles as the bridge's root.
+    private static func makeToolsDisk(at url: URL, guestProgram: URL) throws {
+        let disk = try EXT4.Formatter(FilePath(url.path(percentEncoded: false)), minDiskSize: 16 << 20)
+        guard let program = InputStream(url: guestProgram) else { throw CocoaError(.fileReadNoSuchFile) }
+        program.open()
+        defer { program.close() }
+        try disk.create(path: "/appifier-guest", mode: EXT4.Inode.Mode(.S_IFREG, 0o755), buf: program)
+        for directory in ["/dev", "/etc", "/proc", "/sys"] {
+            try disk.create(path: FilePath(directory), mode: EXT4.Inode.Mode(.S_IFDIR, 0o755))
+        }
+        try disk.close()
+    }
+
+    private func add(_ service: Manifest.Service, root: URL, memory: UInt64, cpus: Int) async throws {
+        let configuration = String(decoding: try JSONEncoder().encode(Supervision.Configuration(service)), as: UTF8.self)
+        guard let log = logs[service.name], let status = status[service.name] else { return }
+
+        try await pod.addContainer(service.name, rootfs: Self.disposable(root)) { container in
+            container.hostname = service.hostname
+            container.memoryInBytes = memory
+            container.cpus = cpus
+            container.process.arguments = [Supervision.guestProgram, "supervise", configuration]
+            container.process.environmentVariables = service.environment.map { "\($0.key)=\($0.value)" }
+            // Only the supervisor has these. It takes them away from the service.
+            container.process.capabilities = .allCapabilities
+            container.process.rlimits = [LinuxRLimit(kind: .openFiles, hard: 524_288, soft: 1024)]
+            container.process.stdout = LineWriter(log.append)
+            container.process.stderr = LineWriter { line in
+                guard let event = try? JSONDecoder().decode(Supervision.Event.self, from: Data(line.utf8)) else {
+                    return log.append(line)
+                }
+                log.append(Self.describe(event))
+                status.update { $0.apply(event) }
+            }
+            if let index = container.mounts.firstIndex(where: { $0.destination == "/dev/shm" }) {
+                container.mounts[index].options = ["nosuid", "noexec", "nodev", "mode=1777", "size=\(service.sharedMemoryMiB)m"]
+            }
+            container.mounts.append(.sharedMount(name: Self.toolsVolume, destination: Supervision.toolsDirectory, options: ["ro"]))
+            for key in Set(service.volumes.map(\.key)).sorted() {
+                guard let volume = service.volumes.first(where: { $0.key == key }) else { continue }
+                container.mounts.append(.sharedMount(name: Self.dataVolume, destination: Supervision.staging(volume), subpath: "volumes/\(key)"))
+            }
+        }
+    }
+
+    private static func describe(_ event: Supervision.Event) -> String {
+        switch event.event {
+        case .started: "[appifier] started"
+        case .exited: "[appifier] ended with code \(event.code), starting again in \(event.restartInSeconds ?? 0) s"
+        case .finished: "[appifier] ended with code \(event.code)"
+        case .stopped: "[appifier] stopped with code \(event.code)"
+        case .failed: "[appifier] \(event.message ?? "failed")"
+        }
+    }
+
+    // MARK: Services
+
+    /// Starts every service once the ones it depends on are far enough.
+    func startServices(starting: @Sendable (Manifest.Service) -> Void) async throws {
+        for service in services {
+            for dependency in service.dependsOn { try await wait(for: dependency, of: service) }
+            starting(service)
+            do {
+                try await pod.startContainer(service.name)
+            } catch {
+                throw UserFacingError("The service “\(service.name)” could not be started.", cause: error)
+            }
+            if let check = service.healthcheck {
+                let task = Task { await self.monitorHealth(of: service, check) }
+                healthChecks.update { $0.append(task) }
+            }
+        }
+    }
+
+    private func wait(for dependency: Manifest.Dependency, of service: Manifest.Service) async throws {
+        guard let status = status[dependency.service] else { return }
+        try await status.first { current in
+            if current.restarts >= Self.tooManyRestarts { throw failure(of: dependency.service) }
+            switch (dependency.condition, current.phase) {
+            case (.completed, .finished(code: 0)): return true
+            case (.started, .running), (.started, .finished(code: 0)): return true
+            case (_, .finished): throw failure(of: dependency.service)
+            case (.healthy, _) where current.health == .unhealthy:
+                throw UserFacingError(
+                    "The service “\(dependency.service)” is not working correctly.",
+                    detail: "“\(service.name)” needs it, but its healthcheck keeps failing.\n\n\(recentLog(of: dependency.service))")
+            case (.healthy, _): return current.health == .healthy
+            default: return false
+            }
+        }
+    }
+
+    /// Services that end this often before the page works are given up on.
+    private static let tooManyRestarts = 6
+
+    /// Throws when a service will clearly not come up. Never returns otherwise.
+    func watchForFailures() async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for service in services {
+                guard let status = status[service.name] else { continue }
+                group.addTask {
+                    try await status.first { current in
+                        if case .finished(let code) = current.phase, code != 0 { throw self.failure(of: service.name) }
+                        if current.restarts >= Self.tooManyRestarts { throw self.failure(of: service.name) }
+                        return false
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
+    private func failure(of service: String) -> UserFacingError {
+        UserFacingError("The service “\(service)” keeps stopping.", detail: recentLog(of: service))
+    }
+
+    private func recentLog(of service: String) -> String {
+        (logs[service]?.recentLines ?? []).suffix(12).joined(separator: "\n")
+    }
+
+    var statuses: [String: ServiceStatus] { status.mapValues(\.value) }
+
+    // MARK: Health
+
+    /// Checks at the image's pace once a service is healthy, but every second
+    /// before that, because others may be waiting. The time a service gets to
+    /// become healthy is the same as in Docker.
+    private func monitorHealth(of service: Manifest.Service, _ check: Manifest.Healthcheck) async {
+        guard let status = status[service.name] else { return }
+        status.update { $0.health = .starting }
+        let deadline = ContinuousClock.now + .seconds(check.startPeriodSeconds + Double(check.retries) * check.intervalSeconds)
+        var failures = 0
+        while !Task.isCancelled {
+            let healthy = await passes(check, for: service)
+            if Task.isCancelled { return }
+            failures = healthy ? 0 : failures + 1
+            let wasHealthy = status.value.health == .healthy
+            if healthy {
+                if !wasHealthy { report(.healthy, for: service) }
+            } else if wasHealthy ? failures >= check.retries : ContinuousClock.now > deadline {
+                if status.value.health != .unhealthy { report(.unhealthy, for: service) }
+            }
+            try? await Task.sleep(for: .seconds(status.value.health == .starting ? min(1, check.intervalSeconds) : check.intervalSeconds))
+        }
+    }
+
+    private func report(_ health: ServiceStatus.Health, for service: Manifest.Service) {
+        logs[service.name]?.append("[appifier] \(health.rawValue)")
+        status[service.name]?.update { $0.health = health }
+    }
+
+    private func passes(_ check: Manifest.Healthcheck, for service: Manifest.Service) async -> Bool {
+        guard case .running = status[service.name]?.value.phase else { return false }
+        return (try? await run(check.command, in: service.name, timeout: check.timeoutSeconds)) == 0
+    }
+
+    /// Runs a command next to a service, with the service's own rights.
+    func run(_ command: [String], in name: String, timeout: Double, output: (any Writer)? = nil, asRoot: Bool = false) async throws -> Int32 {
+        guard let service = services.first(where: { $0.name == name }) else { throw UserFacingError("There is no service “\(name)”.") }
+        let process = try await pod.execInContainer(name, processID: UUID().uuidString) { process in
+            process.arguments = command
+            process.workingDirectory = service.workingDirectory
+            process.user = asRoot || service.user.isEmpty ? .init() : .init(username: service.user)
+            process.capabilities = .defaultOCICapabilities
+            process.noNewPrivileges = service.noNewPrivileges
+            process.stdout = output
+            process.stderr = output
+        }
+        do {
+            try await process.start()
+            let status = try await process.wait(timeoutInSeconds: Int64(max(1, timeout.rounded(.up))))
+            try? await process.delete()
+            return status.exitCode
+        } catch {
+            try? await process.kill(.kill)
+            try? await process.delete()
+            throw error
+        }
+    }
+
+    /// Ends a service the hard way, to test that it comes back.
+    func crash(_ name: String) async throws {
+        guard case .running(let pid) = status[name]?.value.phase else { throw UserFacingError("“\(name)” is not running.") }
+        _ = try await run([Supervision.guestProgram, "kill", "\(pid)"], in: name, timeout: 10, asRoot: true)
+    }
+
+    // MARK: Access
+
+    /// Opens a connection to the web page's port.
+    func dial() async throws -> FileHandle {
+        try await pod.dialVsock(port: Self.bridgePort)
+    }
+
+    /// Returns when the virtual machine is gone, for whatever reason.
+    func waitUntilGone() async {
+        _ = try? await pod.waitContainer(Self.bridge)
+    }
+
+    // MARK: Stop
+
+    /// Stops services in reverse order, each with the time it asks for, then
+    /// unmounts the document's disk and turns the machine off.
+    func stop() async throws {
+        for task in healthChecks.value { task.cancel() }
+        // Gives space that was freed inside back to the Mac.
+        try? await pod.filesystemOperation(volume: Self.dataVolume, operation: .trim)
+        for service in services.reversed() {
+            guard (try? await pod.killContainer(service.name, signal: .term)) != nil else { continue }
+            _ = try? await pod.waitContainer(service.name, timeoutInSeconds: Int64(service.stopGraceSeconds.rounded(.up)) + 5)
+        }
+        try? await pod.killContainer(Self.bridge, signal: .term)
+        _ = try? await pod.waitContainer(Self.bridge, timeoutInSeconds: 10)
+        try await pod.stop()
+    }
+}
