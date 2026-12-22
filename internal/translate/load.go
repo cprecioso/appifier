@@ -56,17 +56,19 @@ func supportedPaths() []tree.Path {
 }
 
 // load reads the compose files the way `docker compose` does, except that the
-// environment of the current shell is left out so builds are repeatable.
+// environment of the current shell is left out so builds are repeatable. The
+// files can use ${APPIFIER_URL} where a service has to know its own address.
 func load(ctx context.Context, cfg *config.Config) (*types.Project, []loader.UnsupportedAttribute, error) {
-	secrets := make([]string, len(cfg.Secrets))
-	for i, name := range cfg.Secrets {
-		secrets[i] = name + "=" + manifest.SecretPlaceholder(name)
+	variables := []string{"APPIFIER_URL=" + cfg.URL()}
+	for _, name := range cfg.Secrets {
+		variables = append(variables, name+"="+manifest.SecretPlaceholder(name))
 	}
 
 	var unsupported []loader.UnsupportedAttribute
 	paths := cfg.ComposePaths()
 	options, err := cli.NewProjectOptions(paths,
-		cli.WithEnv(secrets),
+		cli.WithEnv(variables),
+		cli.WithEnvFiles(), // .env, next to the compose file
 		cli.WithDotEnv,
 		cli.WithDefaultProfiles(cfg.Profiles...),
 		cli.WithResolvedPaths(true),

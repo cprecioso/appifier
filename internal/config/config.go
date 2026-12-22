@@ -165,6 +165,9 @@ func (c *Config) Slug() string {
 	return strings.Trim(notSlug.ReplaceAllString(strings.ToLower(c.Name), "-"), "-")
 }
 
+// URL is the address of the page inside the app. The runtime makes the same one.
+func (c *Config) URL() string { return "http://" + c.Slug() + ".localhost" }
+
 // Dir is where the config file is. Compose paths are relative to it.
 func (c *Config) Dir() string { return c.dir }
 

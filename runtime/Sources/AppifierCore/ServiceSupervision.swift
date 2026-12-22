@@ -15,6 +15,10 @@ enum Supervision {
             var copyFromImage = false
             var options: [String] = []
         }
+        struct File: Encodable {
+            var target: String
+            var content: Data
+        }
         var arguments: [String]
         var user: String
         var workingDirectory: String
@@ -24,6 +28,7 @@ enum Supervision {
         var stopGraceSeconds: Double
         var restart: Manifest.Restart
         var mounts: [Mount]
+        var files: [File]
 
         init(_ service: Manifest.Service) {
             arguments = service.arguments
@@ -37,6 +42,15 @@ enum Supervision {
             mounts = service.tmpfs.map { Mount(target: $0.target, options: $0.options) }
             mounts += service.volumes.map {
                 Mount(target: $0.target, staging: Supervision.staging($0), readOnly: $0.readOnly, copyFromImage: $0.copyFromImage)
+            }
+            files = service.hostFiles.map { File(target: $0.target, content: Self.content(of: $0.kind)) }
+        }
+
+        private static func content(of kind: Manifest.HostFile.Kind) -> Data {
+            switch kind {
+            // macOS and Linux use the same format. An empty file means UTC.
+            case .localtime: (try? Data(contentsOf: URL(filePath: "/etc/localtime"))) ?? Data()
+            case .timezone: Data("\(TimeZone.current.identifier)\n".utf8)
             }
         }
     }

@@ -58,7 +58,8 @@
           "copyFromImage": true
         }
       ],
-      "tmpfs": []
+      "tmpfs": [],
+      "hostFiles": []
     },
     {
       "name": "db",
@@ -101,7 +102,8 @@
           "copyFromImage": true
         }
       ],
-      "tmpfs": []
+      "tmpfs": [],
+      "hostFiles": []
     },
     {
       "name": "webserver",
@@ -179,7 +181,8 @@
           "copyFromImage": true
         }
       ],
-      "tmpfs": []
+      "tmpfs": [],
+      "hostFiles": []
     }
   ],
   "automation": false

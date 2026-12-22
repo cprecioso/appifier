@@ -199,7 +199,7 @@ func checkHealthDependencies(r *report, m *manifest.Manifest) {
 
 var (
 	secretName        = regexp.MustCompile(`(?i)(secret|password|passwd|token|_key)`)
-	placeholderSecret = regexp.MustCompile(`(?i)^<?change[-_ ]?(me|it|this).*$`)
+	placeholderSecret = regexp.MustCompile(`(?i)^[<\[]?(change[-_ ]?(me|it|this)|generate).*$`)
 )
 
 // checkSecrets refuses example values that were never replaced, because every

@@ -146,6 +146,7 @@ func translateService(r *report, cfg *config.Config, project *types.Project, ser
 		DependsOn:        dependencies(project, service),
 		Volumes:          volumes(project, service, image),
 		Tmpfs:            tmpfs(service),
+		HostFiles:        copiedHostFiles(service),
 	}
 }
 

@@ -73,6 +73,28 @@ func prepareMounts(mounts []mountConfig) error {
 	return nil
 }
 
+// fileConfig is a copy of a file of the Mac. The content is base64 in JSON.
+type fileConfig struct {
+	Target  string `json:"target"`
+	Content []byte `json:"content"`
+}
+
+func writeFiles(files []fileConfig) error {
+	for _, file := range files {
+		if err := os.MkdirAll(filepath.Dir(file.Target), 0o755); err != nil {
+			return err
+		}
+		// Often a link into the image's own time zone files, which must not change.
+		if err := os.Remove(file.Target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := os.WriteFile(file.Target, file.Content, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // prepareVolume returns the directory with the volume's content. A volume that
 // does not exist yet is filled under another name first, so a crash halfway
 // never leaves a partial one behind.

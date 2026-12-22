@@ -79,6 +79,7 @@ type Service struct {
 	DependsOn        []Dependency `json:"dependsOn"`
 	Volumes          []Volume     `json:"volumes"`
 	Tmpfs            []Tmpfs      `json:"tmpfs"`
+	HostFiles        []HostFile   `json:"hostFiles"`
 }
 
 type Image struct {
@@ -133,6 +134,21 @@ type Volume struct {
 	// ownership included, as Docker does for volumes but not for bind mounts.
 	CopyFromImage bool `json:"copyFromImage"`
 }
+
+// HostFile is a file of the Mac that the service gets a copy of at every start.
+type HostFile struct {
+	Target string       `json:"target"`
+	Kind   HostFileKind `json:"kind"`
+}
+
+type HostFileKind string
+
+const (
+	// HostFileLocalTime has the rules of the Mac's time zone (/etc/localtime).
+	HostFileLocalTime HostFileKind = "localtime"
+	// HostFileTimeZone has its name (/etc/timezone, which only Linux has).
+	HostFileTimeZone HostFileKind = "timezone"
+)
 
 type Tmpfs struct {
 	Target  string   `json:"target"`

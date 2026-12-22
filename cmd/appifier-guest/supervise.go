@@ -29,6 +29,7 @@ type serviceConfig struct {
 		MaxRetries int    `json:"maxRetries"`
 	} `json:"restart"`
 	Mounts []mountConfig `json:"mounts"`
+	Files  []fileConfig  `json:"files"`
 }
 
 // event is one line of JSON on standard error. The service never gets that
@@ -76,6 +77,11 @@ func supervise(argument string) int {
 	signal.Notify(children, unix.SIGCHLD)
 
 	if err := prepareMounts(config.Mounts); err != nil {
+		emit(event{Event: "failed", Code: cannotStart, Message: err.Error()})
+		return cannotStart
+	}
+
+	if err := writeFiles(config.Files); err != nil {
 		emit(event{Event: "failed", Code: cannotStart, Message: err.Error()})
 		return cannotStart
 	}

@@ -54,6 +54,7 @@ public struct Manifest: Codable, Sendable {
         public var dependsOn: [Dependency]
         public var volumes: [Volume]
         public var tmpfs: [Tmpfs]
+        public var hostFiles: [HostFile]
     }
 
     public struct Image: Codable, Sendable, Hashable {
@@ -92,6 +93,12 @@ public struct Manifest: Codable, Sendable {
         public var target: String
         public var readOnly: Bool
         public var copyFromImage: Bool
+    }
+
+    public struct HostFile: Codable, Sendable {
+        public enum Kind: String, Codable, Sendable { case localtime, timezone }
+        public var target: String
+        public var kind: Kind
     }
 
     public struct Tmpfs: Codable, Sendable {

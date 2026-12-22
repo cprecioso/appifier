@@ -132,6 +132,7 @@ func TestRefusals(t *testing.T) {
 		"unclear page":        {compose: web + "  other:\n    image: other\n    ports: ['3000']\n", want: "several ports are published (other:3000, web:80)"},
 		"unknown frontend":    {compose: web, settings: "frontend: www:80", want: "frontend names service www"},
 		"example secret":      {compose: web + "    environment: {APP_SECRET_KEY: change-me}\n", want: "APP_SECRET_KEY still has the example value"},
+		"secret to generate":  {compose: web + "    environment: {APP_SECRET: '[generate with openssl]'}\n", want: "APP_SECRET still has the example value"},
 		"secret without user": {compose: web, settings: "secrets: [APP_KEY]", want: "secret APP_KEY is not used"},
 	}
 	for name, test := range tests {
@@ -145,6 +146,25 @@ func TestRefusals(t *testing.T) {
 				t.Errorf("got %q, want it to contain %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestDotEnv(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "compose.yaml"), "services:\n  web:\n    image: web:${TAG}\n    env_file: .env\n    ports: ['80']\n")
+	write(t, filepath.Join(dir, ".env"), "TAG=2\nADDRESS=${APPIFIER_URL}\nAPP_KEY=\n")
+	write(t, filepath.Join(dir, "app.yaml"), "name: Test\ncompose: compose.yaml\nsecrets: [APP_KEY]\n")
+	cfg, err := config.Load(filepath.Join(dir, "app.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := Translate(t.Context(), cfg, fakeImages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := result.Manifest.Services[0]
+	if web.Image.Source != "web:2" || web.Environment["ADDRESS"] != "http://test.localhost" || web.Environment["APP_KEY"] != manifest.SecretPlaceholder("APP_KEY") {
+		t.Errorf("wrong values from .env: %+v", web)
 	}
 }
 
@@ -176,8 +196,9 @@ services:
     links: ["db:database"]
     depends_on:
       db: {condition: service_healthy}
-    volumes: ["./inbox:/inbox:ro", "media:/media"]
+    volumes: ["./inbox:/inbox:ro", "media:/media", "/etc/localtime:/etc/localtime:ro"]
     tmpfs: ["/run:size=1m,mode=755"]
+    environment: {PUBLIC_URL: "${APPIFIER_URL}/x"}
     restart: "on-failure:3"
   db:
     image: postgres
@@ -206,6 +227,8 @@ volumes: {media: }
 	if _, ok := db.Environment["FROM_SHELL"]; ok {
 		t.Error("the builder's own environment must not matter")
 	}
+	equal("own address", web.Environment["PUBLIC_URL"], "http://test-app.localhost/x")
+	equal("time zone", web.HostFiles, []manifest.HostFile{{Target: "/etc/localtime", Kind: manifest.HostFileLocalTime}})
 	equal("link alias", slices.Contains(db.Hostnames, "database"), true)
 	equal("dependency", web.DependsOn, []manifest.Dependency{{Service: "db", Condition: manifest.DependencyHealthy}})
 	equal("web volumes", web.Volumes, []manifest.Volume{

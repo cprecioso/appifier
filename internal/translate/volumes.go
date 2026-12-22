@@ -16,6 +16,13 @@ import (
 	"github.com/compose-spec/compose-go/v2/types"
 )
 
+// hostFiles are the only files outside the project that can be mounted. Many
+// compose files use them to give services the time zone of the host.
+var hostFiles = map[string]manifest.HostFileKind{
+	"/etc/localtime": manifest.HostFileLocalTime,
+	"/etc/timezone":  manifest.HostFileTimeZone,
+}
+
 // checkVolume refuses mounts that reach outside the document.
 func checkVolume(r *report, project *types.Project, service string, volume types.ServiceVolumeConfig) {
 	switch volume.Type {
@@ -36,9 +43,12 @@ func checkBind(r *report, project *types.Project, service string, volume types.S
 		r.refuse(service, "needs the Docker socket, and there is no Docker here")
 		return
 	}
+	if _, ok := hostFiles[volume.Source]; ok {
+		return
+	}
 	relative, ok := relativeBind(project, volume.Source)
 	if !ok {
-		r.refuse(service, "mounts %s from the Mac. Only folders next to the compose file (./name) are supported, and they live inside the document", volume.Source)
+		r.refuse(service, "mounts %s from the Mac. Only folders next to the compose file (./name) are supported, and they live inside the document. To keep this data in the document too, mount a named volume at %s in a second compose file", volume.Source, volume.Target)
 		return
 	}
 	info, err := os.Stat(volume.Source)
@@ -81,6 +91,9 @@ func volumes(project *types.Project, service types.ServiceConfig, image *images.
 			}
 			entry.CopyFromImage = volume.Volume == nil || !volume.Volume.NoCopy
 		case types.VolumeTypeBind:
+			if _, ok := hostFiles[volume.Source]; ok {
+				continue
+			}
 			relative, _ := relativeBind(project, volume.Source)
 			entry.Key = "folder-" + url.PathEscape(relative)
 		default:
@@ -101,6 +114,16 @@ func volumes(project *types.Project, service types.ServiceConfig, image *images.
 		}
 	}
 	slices.SortStableFunc(result, func(a, b manifest.Volume) int { return strings.Compare(a.Target, b.Target) })
+	return result
+}
+
+func copiedHostFiles(service types.ServiceConfig) []manifest.HostFile {
+	result := []manifest.HostFile{}
+	for _, volume := range service.Volumes {
+		if kind, ok := hostFiles[volume.Source]; ok && volume.Type == types.VolumeTypeBind {
+			result = append(result, manifest.HostFile{Target: path.Clean(volume.Target), Kind: kind})
+		}
+	}
 	return result
 }
 
