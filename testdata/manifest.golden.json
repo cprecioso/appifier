@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 1,
+  "app": {
+    "name": "Paperless",
+    "identifier": "local.appifier.paperless",
+    "slug": "paperless",
+    "documentExtension": "paperlesslib",
+    "documentTypeName": "Paperless Library"
+  },
+  "frontend": {
+    "service": "webserver",
+    "port": 8000
+  },
+  "vm": {
+    "cpus": 4,
+    "memoryMiB": 4096
+  },
+  "internetAccess": false,
+  "diskSync": "full",
+  "initImage": "",
+  "secrets": [
+    "PAPERLESS_SECRET_KEY"
+  ],
+  "services": [
+    {
+      "name": "broker",
+      "image": {
+        "reference": "example.com/docker.io-valkey-valkey-9-alpine@sha256:0",
+        "source": "docker.io/valkey/valkey:9-alpine"
+      },
+      "hostname": "broker",
+      "hostnames": [
+        "broker"
+      ],
+      "arguments": [
+        "serve"
+      ],
+      "environment": {
+        "PATH": "/usr/bin:/bin"
+      },
+      "user": "",
+      "workingDirectory": "/",
+      "noNewPrivileges": false,
+      "useInit": false,
+      "sharedMemoryMiB": 64,
+      "stopSignal": "SIGTERM",
+      "stopGraceSeconds": 10,
+      "restart": {
+        "policy": "always",
+        "maxRetries": 0
+      },
+      "dependsOn": [],
+      "volumes": [
+        {
+          "key": "volume-redisdata",
+          "target": "/data",
+          "readOnly": false,
+          "copyFromImage": true
+        }
+      ],
+      "tmpfs": []
+    },
+    {
+      "name": "db",
+      "image": {
+        "reference": "example.com/docker.io-library-postgres-18@sha256:0",
+        "source": "docker.io/library/postgres:18"
+      },
+      "hostname": "db",
+      "hostnames": [
+        "db"
+      ],
+      "arguments": [
+        "docker-entrypoint.sh",
+        "postgres"
+      ],
+      "environment": {
+        "PATH": "/usr/bin:/bin",
+        "PGDATA": "/var/lib/postgresql/18/docker",
+        "POSTGRES_DB": "paperless",
+        "POSTGRES_PASSWORD": "paperless",
+        "POSTGRES_USER": "paperless"
+      },
+      "user": "",
+      "workingDirectory": "/",
+      "noNewPrivileges": false,
+      "useInit": false,
+      "sharedMemoryMiB": 64,
+      "stopSignal": "SIGINT",
+      "stopGraceSeconds": 10,
+      "restart": {
+        "policy": "always",
+        "maxRetries": 0
+      },
+      "dependsOn": [],
+      "volumes": [
+        {
+          "key": "volume-pgdata",
+          "target": "/var/lib/postgresql",
+          "readOnly": false,
+          "copyFromImage": true
+        }
+      ],
+      "tmpfs": []
+    },
+    {
+      "name": "webserver",
+      "image": {
+        "reference": "example.com/ghcr.io-paperless-ngx-paperless-ngx-latest@sha256:0",
+        "source": "ghcr.io/paperless-ngx/paperless-ngx:latest"
+      },
+      "hostname": "webserver",
+      "hostnames": [
+        "webserver"
+      ],
+      "arguments": [
+        "/init"
+      ],
+      "environment": {
+        "PAPERLESS_DBENGINE": "postgresql",
+        "PAPERLESS_DBHOST": "db",
+        "PAPERLESS_REDIS": "redis://broker:6379",
+        "PAPERLESS_SECRET_KEY": "@@appifier-secret:PAPERLESS_SECRET_KEY@@"
+      },
+      "user": "",
+      "workingDirectory": "/usr/src/paperless/src/",
+      "noNewPrivileges": false,
+      "useInit": false,
+      "sharedMemoryMiB": 64,
+      "stopSignal": "SIGTERM",
+      "stopGraceSeconds": 10,
+      "restart": {
+        "policy": "always",
+        "maxRetries": 0
+      },
+      "healthcheck": {
+        "command": [
+          "curl",
+          "http://localhost:8000"
+        ],
+        "intervalSeconds": 30,
+        "timeoutSeconds": 10,
+        "startPeriodSeconds": 0,
+        "retries": 5
+      },
+      "dependsOn": [
+        {
+          "service": "broker",
+          "condition": "started"
+        },
+        {
+          "service": "db",
+          "condition": "started"
+        }
+      ],
+      "volumes": [
+        {
+          "key": "folder-consume",
+          "target": "/usr/src/paperless/consume",
+          "readOnly": false,
+          "copyFromImage": false
+        },
+        {
+          "key": "volume-data",
+          "target": "/usr/src/paperless/data",
+          "readOnly": false,
+          "copyFromImage": true
+        },
+        {
+          "key": "folder-export",
+          "target": "/usr/src/paperless/export",
+          "readOnly": false,
+          "copyFromImage": false
+        },
+        {
+          "key": "volume-media",
+          "target": "/usr/src/paperless/media",
+          "readOnly": false,
+          "copyFromImage": true
+        }
+      ],
+      "tmpfs": []
+    }
+  ],
+  "automation": false
+}
