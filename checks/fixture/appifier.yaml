@@ -1,0 +1,6 @@
+name: Appifier Check
+compose: compose.yaml
+secrets: [DB_PASSWORD]
+memory_mib: 1024
+# It only runs psql.
+listens: {schema: []}

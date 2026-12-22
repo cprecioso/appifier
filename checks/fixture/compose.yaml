@@ -1,0 +1,29 @@
+# A small app for the checks: a table that the page can read and write over HTTP.
+services:
+  api:
+    image: docker.io/postgrest/postgrest:v13.0.7
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    environment:
+      PGRST_DB_URI: postgres://postgres:${DB_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: postgres
+    depends_on:
+      schema: {condition: service_completed_successfully}
+  schema:
+    image: docker.io/library/postgres:18
+    environment: {PGPASSWORD: "${DB_PASSWORD}"}
+    command: ["psql", "-h", "db", "-U", "postgres", "-c", "create table if not exists entries (id int primary key, body text not null)"]
+    depends_on:
+      db: {condition: service_healthy}
+  db:
+    image: docker.io/library/postgres:18
+    restart: always
+    environment: {POSTGRES_PASSWORD: "${DB_PASSWORD}"}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      retries: 60
+    volumes: ["data:/var/lib/postgresql", "./inbox:/inbox"]
+volumes:
+  data:

@@ -1,0 +1,7 @@
+# Two web servers on the same port work in Docker, but not here.
+services:
+  web:
+    image: docker.io/library/nginx:alpine
+    ports: ["8080:80"]
+  admin:
+    image: docker.io/library/httpd:alpine

@@ -85,6 +85,10 @@ final class AutomationServer {
             try await screenshot(to: URL(filePath: argument("path")))
         case "crash":
             try await document?.session?.crash(service: argument("service"))
+        case "run":
+            guard let command = request["arguments"] as? [String], let session = document?.session else { throw UserFacingError("missing arguments") }
+            let result = try await session.run(command, in: argument("service"), timeout: 60)
+            return ["status": Int(result.status), "output": result.output] as [String: Any]
         case "close":
             document?.windowController?.window?.performClose(nil)
         default:

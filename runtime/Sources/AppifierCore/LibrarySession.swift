@@ -177,11 +177,13 @@ public actor LibrarySession {
     public func crash(service: String) async throws { try await pod?.crash(service) }
 
     /// For automated tests only. Runs a command and passes on what it prints.
-    public func run(_ command: [String], in service: String, timeout: Double, output: @escaping @Sendable (String) -> Void) async throws -> Int32 {
+    public func run(_ command: [String], in service: String, timeout: Double) async throws -> (status: Int32, output: String) {
         guard let pod else { throw UserFacingError("The library is not running.") }
-        let writer = LineWriter(output)
-        defer { writer.close() }
-        return try await pod.run(command, in: service, timeout: timeout, output: writer, asRoot: true)
+        let lines = Observed<[String]>([])
+        let writer = LineWriter { line in lines.update { $0.append(line) } }
+        let status = try await pod.run(command, in: service, timeout: timeout, output: writer, asRoot: true)
+        writer.close()
+        return (status, lines.value.joined(separator: "\n"))
     }
 }
 
