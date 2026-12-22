@@ -1,7 +1,9 @@
 """Drives an app that was built with --automation. See AutomationServer.swift."""
 
+import atexit
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -17,6 +19,7 @@ class App:
     def __init__(self, bundle):
         self.bundle = os.path.abspath(bundle)
         self.folder = tempfile.mkdtemp(prefix="appifier-")
+        atexit.register(shutil.rmtree, self.folder, ignore_errors=True)
         self.socket_path = os.path.join(self.folder, "control")
         self.connection = None
         self.pid = None

@@ -3,7 +3,7 @@ import Testing
 
 @testable import AppifierCore
 
-@Suite struct LibraryPackageTests {
+@Suite final class LibraryPackageTests {
     private let folder: URL
     private let resources: AppResources
 
@@ -14,6 +14,8 @@ import Testing
         try Data("disk".utf8).write(to: folder.appending(path: "blank.asif"))
         resources = try AppResources(directory: folder)
     }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
 
     private func create(_ name: String) throws -> URL {
         let url = folder.appending(path: name)
