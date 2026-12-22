@@ -2,7 +2,7 @@
 """End-to-end check of a real Paperless app, driven through its own window.
 
     ./appifier build --automation --output build/check examples/paperless/appifier.yaml
-    checks/paperless.py build/check/Paperless.app [--keep <folder>]
+    checks/paperless.py "build/check/Paperless Check.app" [--keep <folder>]
 
 The first run downloads the images.
 """
@@ -112,7 +112,7 @@ def main():
     options = parser.parse_args()
     folder = os.path.abspath(options.keep or tempfile.mkdtemp(prefix="appifier-check-"))
     os.makedirs(folder, exist_ok=True)
-    library = os.path.join(folder, "Check.paperlesslib")
+    library = os.path.join(folder, "Check.paperlesslibcheck")
     screenshot = lambda name: app.send("screenshot", path=os.path.join(folder, name + ".png"))
 
     app = App(options.app).launch()

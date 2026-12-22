@@ -22,6 +22,7 @@ final class AutomationServer {
         ProcessInfo.processInfo.environment["APPIFIER_DOWNLOADS"].map { URL(filePath: $0) } ?? .downloadsDirectory
     }
 
+    private var neighbour: NetworkNeighbour?
     private var source: (any DispatchSourceRead)?
 
     init?() {
@@ -89,6 +90,14 @@ final class AutomationServer {
             guard let command = request["arguments"] as? [String], let session = document?.session else { throw UserFacingError("missing arguments") }
             let result = try await session.run(command, in: argument("service"), timeout: 60)
             return ["status": Int(result.status), "output": result.output] as [String: Any]
+        case "neighbour":
+            // Starts it on first use, then tries every address it is given.
+            guard let session = document?.session, let addresses = request["addresses"] as? [String] else { throw UserFacingError("missing addresses") }
+            let neighbour = if let existing = self.neighbour { existing } else { try await session.neighbour() }
+            self.neighbour = neighbour
+            var results: [String: String] = [:]
+            for address in addresses { results[address] = try await neighbour.connect(to: address) }
+            return results
         case "close":
             document?.windowController?.window?.performClose(nil)
         default:

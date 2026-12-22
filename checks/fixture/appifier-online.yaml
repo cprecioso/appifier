@@ -1,4 +1,4 @@
-name: Appifier Check Online
+name: Appifier Online
 compose: compose.yaml
 secrets: [DB_PASSWORD]
 memory_mib: 1024

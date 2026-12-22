@@ -4,6 +4,8 @@
 // static binary, mounted read-only into every container, with these jobs:
 //
 //	forward <vsock port>=<host:port>   bridge the Mac to the web service
+//	firewall install                   refuse connections from outside
+//	dial <host:port>                   try to connect, for tests
 //	supervise <config>                 run one service, and restart it
 //	launch <config>                    become the service (used by supervise)
 //	init <command...>                  minimal PID 1, for "init: true"
@@ -12,19 +14,31 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strconv"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
 
 func main() {
 	if len(os.Args) < 3 {
-		fatal("usage: appifier-guest forward|supervise|launch|init|kill <argument>")
+		fatal("usage: appifier-guest forward|firewall|dial|supervise|launch|init|kill <argument>")
 	}
 	switch command, argument := os.Args[1], os.Args[2]; command {
 	case "forward":
 		fatal("%v", forward(argument))
+	case "firewall":
+		if err := installFirewall(); err != nil {
+			fatal("%v", err)
+		}
+	case "dial":
+		connection, err := net.DialTimeout("tcp", argument, 3*time.Second)
+		if err != nil {
+			fatal("%v", err)
+		}
+		connection.Close()
 	case "supervise":
 		os.Exit(supervise(argument))
 	case "launch":

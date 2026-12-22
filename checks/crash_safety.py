@@ -88,7 +88,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=6)
     options = parser.parse_args()
     folder = tempfile.mkdtemp(prefix="appifier-check-")
-    library = os.path.join(folder, "Crash.appifierchecklib")
+    library = os.path.join(folder, "Crash.appifierlibcheck")
     app = App(options.app).launch()
     try:
         app.send("create", path=library)

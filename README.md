@@ -55,7 +55,7 @@ make test
 checks/crash_safety.py "build/check/Appifier Check.app"   # crash safety, ports, isolation
 
 ./appifier build --automation --output build/check examples/paperless/appifier.yaml
-checks/paperless.py build/check/Paperless.app             # the whole app, end to end
+checks/paperless.py "build/check/Paperless Check.app"     # the whole app, end to end
 ```
 
-`--automation` lets scripts control the app. Do not use it for real data.
+`--automation` makes a separate test app that scripts can control. It shares nothing with the real one. Do not use it for real data.

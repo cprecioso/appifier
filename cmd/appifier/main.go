@@ -41,7 +41,7 @@ func run(ctx context.Context, arguments []string) error {
 	output := flags.String("output", "dist", "folder for the finished app")
 	support := flags.String("support", defaultSupport(), "folder with the prebuilt runtime")
 	diskSync := flags.String("disk-sync", "", "override disk_sync from the config: full or fsync")
-	automation := flags.Bool("automation", false, "let test scripts control the app through a socket; never use for real data")
+	automation := flags.Bool("automation", false, "make a separate test app, named \"... Check\", that scripts can control; never use it for real data")
 	flags.Usage = func() {
 		fmt.Fprint(flags.Output(), usage)
 		flags.PrintDefaults()
@@ -62,6 +62,9 @@ func run(ctx context.Context, arguments []string) error {
 	cfg, err := config.Load(flags.Arg(0))
 	if err != nil {
 		return err
+	}
+	if *automation {
+		cfg.UseTestIdentity()
 	}
 	if *diskSync != "" {
 		if err := cfg.SetDiskSync(*diskSync); err != nil {

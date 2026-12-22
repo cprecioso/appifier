@@ -3,7 +3,7 @@
 
     ./appifier build --automation --disk-sync full  --output build/full  examples/paperless/appifier.yaml
     ./appifier build --automation --disk-sync fsync --output build/fsync examples/paperless/appifier.yaml
-    checks/measure_import.py build/full/Paperless.app build/fsync/Paperless.app
+    checks/measure_import.py "build/full/Paperless Check.app" "build/fsync/Paperless Check.app"
 
 Every measurement starts with a new library and imports the same documents: half
 pictures that need OCR, half text files. The two apps take turns.
@@ -51,7 +51,7 @@ def measure(bundle, count):
     folder = tempfile.mkdtemp(prefix="appifier-check-")
     app = App(bundle).launch()
     try:
-        app.send("create", path=os.path.join(folder, "Measure.paperlesslib"))
+        app.send("create", path=os.path.join(folder, "Measure.paperlesslibcheck"))
         app.wait_until_running(900)
         app.wait_for(lambda: app.javascript("return !!document.querySelector('input[name=password1]')"), "the sign-up form")
         app.javascript(SIGN_UP)

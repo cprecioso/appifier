@@ -21,7 +21,7 @@ final class ServicePod: Sendable {
     private let services: [Manifest.Service]
     private let status: [String: Observed<ServiceStatus>]
     private let logs: [String: ServiceLog]
-    private let internet: InternetAccess
+    let internet: InternetAccess
     private let healthChecks: Observed<[Task<Void, Never>]> = Observed([])
 
     private init(pod: LinuxPod, services: [Manifest.Service], logs: [String: ServiceLog], internet: InternetAccess) {
@@ -40,7 +40,7 @@ final class ServicePod: Sendable {
         let manifest = resources.manifest
         let services = manifest.services.map { $0.resolving(secrets: library.info.secrets) }
         let memory = UInt64(manifest.vm.memoryMiB) << 20
-        let internet = manifest.internetAccess ? try InternetAccess.shared() : .none
+        let internet = manifest.internetAccess ? try InternetAccess.shared() : .none()
         let disk = library.disk.path(percentEncoded: false)
 
         let manager = DiskSyncVirtualMachineManager(
@@ -77,6 +77,7 @@ final class ServicePod: Sendable {
         try await pod.addContainer(bridge, rootfs: disposable(bridgeRoot)) { container in
             container.process.arguments = ["/appifier-guest", "forward", "\(bridgePort)=127.0.0.1:\(manifest.frontend.port)"]
             container.memoryInBytes = 64 << 20
+            container.readonlyPaths = []  // The firewall changes network settings.
         }
         for service in services {
             guard let image = images.images[service.image.reference] else { continue }
@@ -87,11 +88,33 @@ final class ServicePod: Sendable {
         try await pod.create()
         do {
             try await pod.startContainer(bridge)
+            // Before any service starts, and no service starts without it.
+            if manifest.internetAccess, !isFirewallOff(manifest) { try await result.installFirewall() }
         } catch {
             try? await pod.stop()
             throw error
         }
         return result
+    }
+
+    private func installFirewall() async throws {
+        let output = Observed("")
+        let process = try await pod.execInContainer(Self.bridge, processID: "firewall") { process in
+            process.arguments = ["/appifier-guest", "firewall", "install"]
+            process.capabilities = .allCapabilities
+            process.stderr = LineWriter { line in output.update { $0 += line } }
+        }
+        try await process.start()
+        let status = try await process.wait(timeoutInSeconds: 10)
+        try? await process.delete()
+        guard status.exitCode == 0 else {
+            throw UserFacingError("The services could not be protected from the network.", detail: output.value)
+        }
+    }
+
+    /// Tests prove that the firewall matters by also running without it.
+    private static func isFirewallOff(_ manifest: Manifest) -> Bool {
+        manifest.automation && ProcessInfo.processInfo.environment["APPIFIER_FIREWALL"] == "off"
     }
 
     /// Container file systems start fresh every time, so flushing them is waste.
@@ -102,7 +125,7 @@ final class ServicePod: Sendable {
     }
 
     /// A small disk with the guest program. It doubles as the bridge's root.
-    private static func makeToolsDisk(at url: URL, guestProgram: URL) throws {
+    static func makeToolsDisk(at url: URL, guestProgram: URL) throws {
         let disk = try EXT4.Formatter(FilePath(url.path(percentEncoded: false)), minDiskSize: 16 << 20)
         guard let program = InputStream(url: guestProgram) else { throw CocoaError(.fileReadNoSuchFile) }
         program.open()

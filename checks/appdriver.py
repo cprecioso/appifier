@@ -16,8 +16,9 @@ class AppError(Exception):
 
 
 class App:
-    def __init__(self, bundle):
+    def __init__(self, bundle, environment={}):
         self.bundle = os.path.abspath(bundle)
+        self.environment = environment
         self.folder = tempfile.mkdtemp(prefix="appifier-")
         atexit.register(shutil.rmtree, self.folder, ignore_errors=True)
         self.socket_path = os.path.join(self.folder, "control")
@@ -28,6 +29,8 @@ class App:
         """Starts a new instance the way Finder does, optionally with a document."""
         command = ["open", "-n", "-a", self.bundle]
         command += ["--env", "APPIFIER_AUTOMATION_SOCKET=" + self.socket_path, "--env", "APPIFIER_DOWNLOADS=" + self.folder]
+        for name, value in self.environment.items():
+            command += ["--env", f"{name}={value}"]
         subprocess.run(command + ([document] if document else []), check=True)
 
     def launch(self, document=None):

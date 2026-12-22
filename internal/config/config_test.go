@@ -46,3 +46,15 @@ func TestInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestTestIdentitySharesNothing(t *testing.T) {
+	cfg, err := load(t, "name: Photos\ncompose: compose.yaml\nidentifier: com.example.photos\ndocument: {extension: pics, type_name: Pictures}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := *cfg
+	cfg.UseTestIdentity()
+	if cfg.Name == real.Name || cfg.Identifier == real.Identifier || cfg.Document.Extension == real.Document.Extension || cfg.Document.TypeName == real.Document.TypeName {
+		t.Errorf("still shared: %+v", cfg)
+	}
+}

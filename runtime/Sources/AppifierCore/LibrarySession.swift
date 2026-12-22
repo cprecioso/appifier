@@ -176,6 +176,13 @@ public actor LibrarySession {
     /// For automated tests only.
     public func crash(service: String) async throws { try await pod?.crash(service) }
 
+    /// For automated tests only. See `NetworkNeighbour`.
+    public func neighbour() async throws -> NetworkNeighbour {
+        guard let pod, let scratch else { throw UserFacingError("The library is not running.") }
+        let system = try await images.prepare(resources.manifest) { _ in }.guestSystem
+        return try await NetworkNeighbour.boot(resources: resources, guestSystem: system, internet: pod.internet, scratch: scratch.url)
+    }
+
     /// For automated tests only. Runs a command and passes on what it prints.
     public func run(_ command: [String], in service: String, timeout: Double) async throws -> (status: Int32, output: String) {
         guard let pod else { throw UserFacingError("The library is not running.") }

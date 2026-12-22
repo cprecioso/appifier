@@ -151,6 +151,15 @@ func (c *Config) SetDiskSync(mode string) error {
 	return c.validate()
 }
 
+// UseTestIdentity makes the app a different one from the app that is built for
+// real use, so that tests share no images, logs, settings or document type with it.
+func (c *Config) UseTestIdentity() {
+	c.Name += " Check"
+	c.Identifier += ".check"
+	c.Document.Extension += "check"
+	c.Document.TypeName += " (Check)"
+}
+
 // Slug is the name in the form used for host and file names.
 func (c *Config) Slug() string {
 	return strings.Trim(notSlug.ReplaceAllString(strings.ToLower(c.Name), "-"), "-")
