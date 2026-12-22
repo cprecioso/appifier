@@ -27,6 +27,9 @@ type Config struct {
 	Document   Document `yaml:"document"`
 	// Frontend is "service:port". Only needed when the choice is ambiguous.
 	Frontend string `yaml:"frontend"`
+	// Listens corrects which ports a service uses inside its container, for
+	// example {worker: []} when it runs the image of a web server without serving.
+	Listens map[string][]int `yaml:"listens"`
 	// Secrets are variable names. Each document gets its own random value,
 	// which replaces that environment variable in every service that sets it and
 	// is available to the compose file as ${NAME}.

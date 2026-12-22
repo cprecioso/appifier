@@ -128,10 +128,15 @@ func publishedPorts(service types.ServiceConfig) []int {
 
 // checkPorts refuses services that would fight over a port. They all share the
 // network of one virtual machine, unlike in Docker.
-func checkPorts(r *report, project *types.Project, order []string, resolved map[string]*images.Image, frontend manifest.Frontend) {
+func checkPorts(r *report, cfg *config.Config, project *types.Project, order []string, resolved map[string]*images.Image, frontend manifest.Frontend) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Listens)) {
+		if _, ok := project.Services[name]; !ok {
+			r.refuse("", "listens names service %s, which is not in the compose file", name)
+		}
+	}
 	users := map[int][]string{}
 	for _, name := range order {
-		for _, port := range internalPorts(project.Services[name], resolved[name]) {
+		for _, port := range internalPorts(cfg, project.Services[name], resolved[name]) {
 			users[port] = append(users[port], name)
 		}
 		for _, port := range publishedPorts(project.Services[name]) {
@@ -142,15 +147,18 @@ func checkPorts(r *report, project *types.Project, order []string, resolved map[
 	}
 	for _, port := range slices.Sorted(maps.Keys(users)) {
 		if services := users[port]; len(services) > 1 {
-			r.refuse("", "services %s all use port %d inside their containers. Services share one network here, so each needs its own port",
+			r.refuse("", "services %s all use port %d inside their containers. Services share one network here, so each needs its own port. If one of them does not really use it, correct that with listens: in the config",
 				strings.Join(services, " and "), port)
 		}
 	}
 }
 
 // internalPorts are the TCP ports a service says it listens on, in the compose
-// file or in its image.
-func internalPorts(service types.ServiceConfig, image *images.Image) []int {
+// file or in its image, unless the config knows better.
+func internalPorts(cfg *config.Config, service types.ServiceConfig, image *images.Image) []int {
+	if ports, ok := cfg.Listens[service.Name]; ok {
+		return ports
+	}
 	ports := publishedPorts(service)
 	declared := slices.Concat([]string(service.Expose), slices.Collect(maps.Keys(image.Config.ExposedPorts)))
 	for _, entry := range declared {

@@ -148,6 +148,16 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+func TestListensCorrectsPorts(t *testing.T) {
+	const compose = "services:\n  web:\n    image: nginx\n    ports: ['80']\n  worker:\n    image: nginx\n    command: [work]\n"
+	if _, err := translateText(t, compose, "listens: {worker: []}"); err != nil {
+		t.Error(err)
+	}
+	if _, err := translateText(t, compose, "listens: {wroker: []}"); err == nil || !strings.Contains(err.Error(), "listens names service wroker") {
+		t.Errorf("got %v, want the misspelled name to be refused", err)
+	}
+}
+
 func TestReportsAllProblemsTogether(t *testing.T) {
 	_, err := translateText(t, "services:\n  web:\n    image: nginx\n    ports: ['80']\n    privileged: true\n    devices: ['/dev/dri']\n", "")
 	var unsupported *UnsupportedError

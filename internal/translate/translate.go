@@ -70,7 +70,7 @@ func Translate(ctx context.Context, cfg *config.Config, resolve images.Resolver)
 		m.Services = append(m.Services, translateService(r, cfg, project, project.Services[name], resolved[name]))
 	}
 	m.Frontend = chooseFrontend(r, cfg, project)
-	checkPorts(r, project, order, resolved, m.Frontend)
+	checkPorts(r, cfg, project, order, resolved, m.Frontend)
 	checkHealthDependencies(r, m)
 	checkSecrets(r, cfg, m)
 	if len(r.problems) > 0 {
