@@ -117,9 +117,11 @@ def main():
 
     app = App(options.app).launch()
     try:
+        screenshot("welcome")
         app.send("create", path=library)
         app.wait_until_running(900)
         check(os.path.isdir(library), "a new library was created and Paperless started")
+        check(len(app.state()["windows"]) == 1, "the welcome window made way for the library")
         app.wait_for(lambda: app.javascript("return !!document.querySelector('input[name=password1]')"), "the sign-up form")
         app.javascript(SIGN_UP)
         app.wait_for(lambda: "Dashboard" in text_on_page(app), "the dashboard")
@@ -171,8 +173,9 @@ def main():
         check(has(app, "Casablanca"), "a document can be added after the kill")
         check_listeners(app)
         screenshot("after-kill")
-        app.quit()
-        check(app.vm_pids() == [], "no virtual machine is left")
+        app.send("close")
+        app.wait_until_gone()
+        check(app.vm_pids() == [], "closing the window stops everything and quits the app")
     finally:
         if app.is_alive():
             app.quit()

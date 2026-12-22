@@ -29,8 +29,13 @@ final class LibraryDocument: NSDocument {
     override func makeWindowControllers() {
         guard let session, let library, let environment else { return }
         addWindowController(LibraryWindowController(session: session, library: library, manifest: environment.manifest))
-        (NSApp.delegate as? AppDelegate)?.closeWelcome()
         Task { await session.start() }
+    }
+
+    override func showWindows() {
+        super.showWindows()
+        // Only now, because the app quits when its last window closes.
+        (NSApp.delegate as? AppDelegate)?.closeWelcome()
     }
 
     /// Stops the services and lets go of the file. The window stays, to show it.

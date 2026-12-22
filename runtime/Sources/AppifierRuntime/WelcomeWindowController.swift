@@ -6,8 +6,11 @@ import SwiftUI
 final class WelcomeWindowController: NSWindowController {
     init(environment: AppEnvironment) {
         let app = environment.manifest.app
-        let window = NSWindow(contentViewController: NSHostingController(rootView: WelcomeView(appName: app.name, typeName: app.documentTypeName)))
-        window.styleMask = [.titled, .closable]
+        let content = NSHostingView(rootView: WelcomeView(appName: app.name, typeName: app.documentTypeName))
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: content.fittingSize), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = content
         window.title = app.name
         window.isRestorable = false
         window.center()
@@ -31,6 +34,7 @@ private struct WelcomeView: View {
             Text("Welcome to \(appName)").font(.title)
             Text("Everything you keep in \(appName) is stored in one file on this Mac.")
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
             Button("New \(typeName)…") { NSDocumentController.shared.newDocument(nil) }
                 .keyboardShortcut(.defaultAction)
             Button("Open Existing…") { NSDocumentController.shared.openDocument(nil) }

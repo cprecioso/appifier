@@ -98,7 +98,7 @@ final class AutomationServer {
     }
 
     private func state() async -> [String: Any] {
-        var result: [String: Any] = ["pid": getpid()]
+        var result: [String: Any] = ["pid": getpid(), "windows": NSApp.windows.filter(\.isVisible).map(\.title)]
         guard let document, let session = document.session else {
             result["state"] = "none"
             return result
@@ -134,11 +134,13 @@ final class AutomationServer {
 
     /// Draws the window, title bar included, without screen recording rights.
     private func screenshot(to file: URL) async throws {
-        guard let controller = document?.windowController, let frame = controller.window?.contentView?.superview,
+        let controller = document?.windowController
+        let window = controller?.window ?? NSApp.windows.first { $0.isVisible }
+        guard let frame = window?.contentView?.superview,
             let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds)
         else { throw UserFacingError("no window") }
         frame.cacheDisplay(in: frame.bounds, to: image)
-        if let webView = controller.browser?.webView {
+        if let webView = controller?.browser?.webView {
             // Web content is drawn by another process and has to be added.
             let page = try await webView.takeSnapshot(configuration: nil)
             NSGraphicsContext.saveGraphicsState()

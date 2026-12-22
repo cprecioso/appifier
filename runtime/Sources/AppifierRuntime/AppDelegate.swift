@@ -27,9 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Called when the app is started or clicked in the Dock without a document.
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        // With a control script in charge, wait for its instructions.
-        if automation != nil || environment.manifest.automation { return true }
-        if let recent = NSDocumentController.shared.recentDocumentURLs.first, (try? recent.checkResourceIsReachable()) == true {
+        // Checks have to start the same way every time.
+        if !environment.manifest.automation, let recent = NSDocumentController.shared.recentDocumentURLs.first, (try? recent.checkResourceIsReachable()) == true {
             open(recent)
         } else {
             showWelcome()
@@ -70,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Quitting
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !environment.manifest.automation }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let open = documents
