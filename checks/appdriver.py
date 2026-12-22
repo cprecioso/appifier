@@ -1,0 +1,165 @@
+"""Drives an app that was built with --automation. See AutomationServer.swift."""
+
+import json
+import os
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+
+
+class AppError(Exception):
+    pass
+
+
+class App:
+    def __init__(self, bundle):
+        self.bundle = os.path.abspath(bundle)
+        self.folder = tempfile.mkdtemp(prefix="appifier-")
+        self.socket_path = os.path.join(self.folder, "control")
+        self.connection = None
+        self.pid = None
+
+    def open(self, document=None):
+        """Starts a new instance the way Finder does, optionally with a document."""
+        command = ["open", "-n", "-a", self.bundle]
+        command += ["--env", "APPIFIER_AUTOMATION_SOCKET=" + self.socket_path, "--env", "APPIFIER_DOWNLOADS=" + self.folder]
+        subprocess.run(command + ([document] if document else []), check=True)
+
+    def launch(self, document=None):
+        """Like open, and then takes control of the app."""
+        self.open(document)
+        deadline = time.time() + 20
+        while True:
+            try:
+                connection = socket.socket(socket.AF_UNIX)
+                connection.connect(self.socket_path)
+                break
+            except OSError:
+                if time.time() > deadline:
+                    raise AppError("the app did not start")
+                time.sleep(0.1)
+        self.connection = connection.makefile("rw")
+        self.pid = self.state()["pid"]
+        return self
+
+    def alert_after_opening(self, document, timeout=30):
+        """Opens a document in a new instance, and returns the text of the alert that
+        it shows. Ends that instance."""
+        self.open(document)
+        deadline = time.time() + timeout
+        while not os.path.exists(self.socket_path + ".alert"):
+            if time.time() > deadline:
+                raise AppError("the app did not show an alert")
+            time.sleep(0.1)
+        time.sleep(1)  # Let it appear, which must not disturb the other instance.
+        # Only this instance has the socket open.
+        pid = subprocess.run(["lsof", "-t", self.socket_path], capture_output=True, text=True).stdout.split()
+        for identifier in pid:
+            os.kill(int(identifier), signal.SIGKILL)
+        with open(self.socket_path + ".alert") as file:
+            return file.read()
+
+    def send(self, command, **arguments):
+        self.connection.write(json.dumps({"command": command, **arguments}) + "\n")
+        self.connection.flush()
+        line = self.connection.readline()
+        if not line:
+            raise AppError("the app went away")
+        answer = json.loads(line)
+        if "error" in answer:
+            raise AppError(answer["error"])
+        return answer["result"]
+
+    def state(self):
+        return self.send("state")
+
+    def javascript(self, code):
+        """Runs the body of an async function in the page and returns its result."""
+        return self.send("javascript", code=code)
+
+    def wait_for(self, condition, what, timeout=120, interval=0.25):
+        """Waits until condition() returns something true, and returns that."""
+        deadline = time.time() + timeout
+        error = None
+        while time.time() < deadline:
+            try:
+                value = condition()
+                if value:
+                    return value
+            except AppError as problem:
+                error = problem
+                if "went away" in str(problem):
+                    raise
+            time.sleep(interval)
+        raise AppError(f"timed out waiting for {what} ({error}); state: {self.state()}")
+
+    def wait_until_running(self, timeout=240):
+        def running():
+            state = self.state()
+            if state["state"] == "failed":
+                raise SystemExit("The app failed: " + state["message"])
+            return state["state"] == "running" and state
+
+        return self.wait_for(running, "the services", timeout)
+
+    def listeners(self):
+        """TCP listeners of the app and of the virtual machine process it uses."""
+        pids = [str(self.pid)] + self.vm_pids()
+        output = subprocess.run(
+            ["lsof", "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fn", "-p", ",".join(pids)], capture_output=True, text=True
+        ).stdout
+        return sorted({line[1:] for line in output.splitlines() if line.startswith("n")})
+
+    def vm_pids(self):
+        """Virtual machine processes that have this app's open document."""
+        output = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
+        candidates = [line.split()[0] for line in output.splitlines() if "com.apple.Virtualization.VirtualMachine" in line]
+        return [pid for pid in candidates if self._is_responsible_for(pid)]
+
+    def _is_responsible_for(self, pid):
+        # The VM process is an XPC service, so its parent is launchd. It has the
+        # app's files open, though.
+        files = subprocess.run(["lsof", "-nP", "-Fn", "-p", pid], capture_output=True, text=True).stdout
+        return self.data_directory_name() in files
+
+    def data_directory_name(self):
+        return "/" + self.bundle_identifier() + "/"
+
+    def bundle_identifier(self):
+        plist = os.path.join(self.bundle, "Contents/Info.plist")
+        return subprocess.run(
+            ["plutil", "-extract", "CFBundleIdentifier", "raw", plist], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    def is_alive(self):
+        try:
+            os.kill(self.pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def wait_until_gone(self, timeout=90):
+        deadline = time.time() + timeout
+        while self.is_alive():
+            if time.time() > deadline:
+                raise AppError("the app did not quit")
+            time.sleep(0.1)
+
+    def quit(self):
+        """Quits like the system does; the app gets time to stop its services."""
+        started = time.time()
+        os.kill(self.pid, signal.SIGTERM)
+        self.wait_until_gone()
+        return time.time() - started
+
+    def kill(self):
+        """Simulates a crash of the app and of its virtual machine."""
+        vms = self.vm_pids()
+        for pid in [str(self.pid)] + vms:
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        self.wait_until_gone()

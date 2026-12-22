@@ -10,3 +10,4 @@
 vmlinux*
 # Local secrets
 *.secrets
+__pycache__/
