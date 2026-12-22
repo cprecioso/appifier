@@ -1,0 +1,12 @@
+/build/
+/dist/
+.build/
+.DS_Store
+.context/
+# Built from the sources here, or downloaded. Never commit.
+*.asif
+*.ext4
+*.app/
+vmlinux*
+# Local secrets
+*.secrets

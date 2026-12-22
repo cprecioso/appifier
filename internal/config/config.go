@@ -1,0 +1,182 @@
+// Package config reads the file that says how to turn a compose file into an app.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"appifier/internal/manifest"
+
+	"go.yaml.in/yaml/v4"
+)
+
+// Config is the input file. Anything specific to one app belongs here.
+type Config struct {
+	Name string `yaml:"name"`
+	// Compose files, relative to the config file. Later ones override earlier ones.
+	Compose StringList `yaml:"compose"`
+	// Profiles of the compose file to enable.
+	Profiles   []string `yaml:"profiles"`
+	Identifier string   `yaml:"identifier"`
+	Version    string   `yaml:"version"`
+	Document   Document `yaml:"document"`
+	// Frontend is "service:port". Only needed when the choice is ambiguous.
+	Frontend string `yaml:"frontend"`
+	// Secrets are variable names. Each document gets its own random value,
+	// which replaces that environment variable in every service that sets it and
+	// is available to the compose file as ${NAME}.
+	Secrets  []string `yaml:"secrets"`
+	Internet bool     `yaml:"internet"`
+	DiskSync string   `yaml:"disk_sync"`
+	// DiskGiB is the most a document can hold. It takes no space until it is used,
+	// but cannot change later.
+	DiskGiB   int `yaml:"disk_gib"`
+	MemoryMiB int `yaml:"memory_mib"`
+	CPUs      int `yaml:"cpus"`
+
+	dir string
+}
+
+type Document struct {
+	Extension string `yaml:"extension"`
+	TypeName  string `yaml:"type_name"`
+}
+
+// StringList accepts a single string or a list.
+type StringList []string
+
+func (l *StringList) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		*l = []string{node.Value}
+		return nil
+	}
+	var many []string
+	if err := node.Decode(&many); err != nil {
+		return err
+	}
+	*l = many
+	return nil
+}
+
+var (
+	identifierPattern = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
+	extensionPattern  = regexp.MustCompile(`^[a-z0-9]+$`)
+	variablePattern   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	notSlug           = regexp.MustCompile(`[^a-z0-9]+`)
+)
+
+// Load reads and validates a config file and fills in the defaults.
+func Load(path string) (*Config, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	cfg := &Config{}
+	decoder := yaml.NewDecoder(file)
+	decoder.KnownFields(true)
+	if err := decoder.Decode(cfg); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	dir, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	cfg.dir = dir
+	cfg.applyDefaults()
+	if err := cfg.validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+func (c *Config) applyDefaults() {
+	compact := strings.ReplaceAll(c.Slug(), "-", "")
+	setDefault(&c.Identifier, "local.appifier."+c.Slug())
+	setDefault(&c.Version, "1.0")
+	setDefault(&c.Document.Extension, compact+"lib")
+	setDefault(&c.Document.TypeName, c.Name+" Library")
+	setDefault(&c.DiskSync, string(manifest.DiskSyncFull))
+	setDefault(&c.DiskGiB, 256)
+	setDefault(&c.MemoryMiB, 2048)
+	setDefault(&c.CPUs, 4)
+}
+
+func setDefault[T comparable](field *T, value T) {
+	var zero T
+	if *field == zero {
+		*field = value
+	}
+}
+
+func (c *Config) validate() error {
+	var problems []error
+	check := func(ok bool, format string, args ...any) {
+		if !ok {
+			problems = append(problems, fmt.Errorf(format, args...))
+		}
+	}
+	check(c.Slug() != "", "name is required and needs at least one letter or digit")
+	check(!strings.ContainsAny(c.Name, "/:\n"), "name cannot contain a slash, a colon or a line break")
+	check(!strings.HasPrefix(c.Name, "."), "name cannot start with a dot")
+	check(len(c.Compose) > 0, "compose is required: the path of the compose file")
+	check(identifierPattern.MatchString(c.Identifier), "identifier %q is not a bundle identifier such as com.example.app", c.Identifier)
+	check(extensionPattern.MatchString(c.Document.Extension), "document.extension %q can only have lowercase letters and digits", c.Document.Extension)
+	check(c.DiskSync == string(manifest.DiskSyncFull) || c.DiskSync == string(manifest.DiskSyncFsync), "disk_sync must be full or fsync, not %q", c.DiskSync)
+	check(c.DiskGiB >= 1 && c.DiskGiB <= 4096, "disk_gib must be between 1 and 4096")
+	check(c.MemoryMiB >= 256, "memory_mib must be at least 256")
+	check(c.CPUs >= 1, "cpus must be at least 1")
+	for _, name := range c.Secrets {
+		check(variablePattern.MatchString(name), "secret %q is not a valid variable name", name)
+	}
+	if c.Frontend != "" {
+		_, _, err := c.FrontendTarget()
+		check(err == nil, "%v", err)
+	}
+	return errors.Join(problems...)
+}
+
+// SetDiskSync overrides the setting from the file.
+func (c *Config) SetDiskSync(mode string) error {
+	c.DiskSync = mode
+	return c.validate()
+}
+
+// Slug is the name in the form used for host and file names.
+func (c *Config) Slug() string {
+	return strings.Trim(notSlug.ReplaceAllString(strings.ToLower(c.Name), "-"), "-")
+}
+
+// Dir is where the config file is. Compose paths are relative to it.
+func (c *Config) Dir() string { return c.dir }
+
+// ComposePaths are the absolute paths of the compose files.
+func (c *Config) ComposePaths() []string {
+	paths := make([]string, len(c.Compose))
+	for i, path := range c.Compose {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(c.dir, path)
+		}
+		paths[i] = path
+	}
+	return paths
+}
+
+// FrontendTarget splits the frontend setting. Both results are empty when unset.
+func (c *Config) FrontendTarget() (service string, port int, err error) {
+	if c.Frontend == "" {
+		return "", 0, nil
+	}
+	service, text, ok := strings.Cut(c.Frontend, ":")
+	port, convErr := strconv.Atoi(text)
+	if !ok || service == "" || convErr != nil || port < 1 || port > 65535 {
+		return "", 0, fmt.Errorf("frontend %q must look like service:port", c.Frontend)
+	}
+	return service, port, nil
+}
