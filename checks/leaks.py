@@ -7,6 +7,7 @@ import json
 import os
 import pty
 import re
+import shutil
 import subprocess
 import time
 
@@ -28,12 +29,17 @@ def forget(entry):
 
 def library_key(library, password, age="age"):
     """Opens Key.age with the age tool, which reads passwords only from a terminal."""
+    if not shutil.which(age):
+        raise SystemExit(f"FAILED: this check needs the age tool, and there is no {age}")
     result = bytearray()
     pid, terminal = pty.fork()
     if pid == 0:
         os.execvp("sh", ["sh", "-c", '"$0" -d "$1" | xxd -p -c 99', age, os.path.join(library, "Key.age")])
     while b"passphrase" not in result:
-        result += os.read(terminal, 1024)
+        more = os.read(terminal, 1024)
+        if not more:  # On macOS, there is no error when the program ended.
+            raise SystemExit(f"FAILED: age did not ask for the password: {result.decode()}")
+        result += more
     time.sleep(0.3)  # It throws away what was typed before it is ready.
     os.write(terminal, password.encode() + b"\n")
     try:

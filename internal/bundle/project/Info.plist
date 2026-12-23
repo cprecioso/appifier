@@ -2,28 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleIdentifier</key>
-	<string>{{xml .App.Identifier}}</string>
-	<key>CFBundleName</key>
-	<string>{{xml .App.Name}}</string>
-	<key>CFBundleExecutable</key>
-	<string>{{xml .App.Name}}</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>CFBundleShortVersionString</key>
-	<string>{{xml .Version}}</string>
-	<key>CFBundleVersion</key>
-	<string>{{xml .Version}}</string>
-	<key>LSMinimumSystemVersion</key>
-	<string>26.0</string>
-	<key>NSPrincipalClass</key>
-	<string>NSApplication</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
 	<!-- The page is served over http, inside the app's own proxy. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
@@ -38,14 +18,14 @@
 			</dict>
 		</dict>
 	</dict>
-	<!-- A document is a folder that Finder shows as one file. -->
+	<!-- A library is a folder that Finder shows as one file. -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>{{xml .App.Identifier}}.document</string>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).document</string>
 			<key>UTTypeDescription</key>
-			<string>{{xml .App.DocumentTypeName}}</string>
+			<string>$(APPIFIER_DOCUMENT_TYPE)</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>com.apple.package</string>
@@ -55,7 +35,7 @@
 			<dict>
 				<key>public.filename-extension</key>
 				<array>
-					<string>{{xml .App.DocumentExtension}}</string>
+					<string>$(APPIFIER_DOCUMENT_EXTENSION)</string>
 				</array>
 			</dict>
 		</dict>
@@ -64,19 +44,18 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>{{xml .App.DocumentTypeName}}</string>
+			<string>$(APPIFIER_DOCUMENT_TYPE)</string>
+			<!-- For SwiftUI, "Editor" would mean that the app loads and saves it. -->
 			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
+			<string>Viewer</string>
 			<key>LSHandlerRank</key>
 			<string>Owner</string>
 			<key>LSTypeIsPackage</key>
 			<true/>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>{{xml .App.Identifier}}.document</string>
+				<string>$(PRODUCT_BUNDLE_IDENTIFIER).document</string>
 			</array>
-			<key>NSDocumentClass</key>
-			<string>LibraryDocument</string>
 		</dict>
 	</array>
 </dict>

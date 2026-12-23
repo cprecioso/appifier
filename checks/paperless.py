@@ -186,7 +186,7 @@ def main():
         app.send("run", service="webserver", arguments=["sync"])
         search_leaks(app, folder, needles, options.encrypted, "open")
 
-        alert = App(options.app).alert_after_opening(library)
+        alert = app.refusal(library)
         check("already open" in alert, "a second open is refused: " + alert.replace("\n", " "))
         check(has(app, "Zanzibar"), "the first window is not affected")
 
@@ -211,7 +211,7 @@ def main():
         app = App(options.app).launch(library)
         app.wait_until_running()
         app.wait_for(lambda: has(app, "Zanzibar") and has(app, "Reykjavik"), "the documents")
-        check(app.send("dialog") is None, "reopened with both documents, without a question")
+        check(not app.state()["dialog"], "reopened with both documents, without a question")
         check_signed_in(app, "still signed in")
         check(download(app, first) == original, "the first document is still identical")
 

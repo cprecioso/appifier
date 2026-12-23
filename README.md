@@ -7,7 +7,7 @@ Appifier turns the Docker Compose file of a self-hosted web app into a native Ma
 ## Requirements
 
 - A Mac with Apple silicon and macOS 26 or later
-- Xcode 26 or later
+- Xcode 26 or later, to build apps. Running them does not need it
 - Go 1.26 or later (`mise install` gets the right one)
 - Docker, in any variant, or Apple's `container` tool: only for the first build, to compile the Linux kernel
 
@@ -20,7 +20,7 @@ cd appifier
 open dist/Paperless.app
 ```
 
-The first build also compiles Appifier, and a Linux kernel and `mke2fs` from [pinned sources](linux) (160 MB), which takes a few minutes. The app downloads its images when it is first opened (1.1 GB for Paperless).
+The first build also compiles Appifier, and a Linux kernel and `mke2fs` from [pinned sources](linux) (160 MB), which takes a few minutes. Later ones take about 20 seconds, also for other apps. The app downloads its images when it is first opened (1.1 GB for Paperless).
 
 For another app, write a config file next to its compose file:
 
@@ -47,6 +47,14 @@ The Paperless example opens without a login, because only the app can reach the 
 | `listens` | from the image | corrects the ports of a service, such as `{worker: []}` |
 
 The icon is the app's logo on a white plate. Appifier looks for the logo in the image that serves the web page, by file name (`icon.svg`, `apple-touch-icon.png` and so on), so it asks nobody but the registry that the image comes from. Without a usable logo, the icon shows the first letter of the name. macOS makes the icon of documents from the one of the app.
+
+## The Xcode project
+
+`./appifier build` writes a small Xcode project for each app, and builds it with Xcode. Open `build/projects/<name>/<name>.xcodeproj` to run or debug the app there. It only has what is particular to the app: a `Main.swift` with its configuration, `Info.plist`, entitlements, icon and services. Everything else is in the Swift package in [runtime](runtime).
+
+- The next build of the same app replaces the project. To keep changes, copy its folder to another name in `build/projects`.
+- The project refers to `runtime` and `build/support` by relative paths. It works as long as it stays at that depth in this repository, and the repository itself can be anywhere.
+- Projects are signed for this Mac only. `--sign` signs the finished app, so nothing about the identity is in the project.
 
 ## Encryption
 

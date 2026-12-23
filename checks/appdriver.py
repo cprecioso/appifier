@@ -9,14 +9,36 @@ import socket
 import subprocess
 import tempfile
 import time
+import traceback
 
 
-SCREEN = os.path.join(tempfile.gettempdir(), f"appifier-screen-{os.getpid()}")
-atexit.register(lambda: os.path.exists(SCREEN) and os.remove(SCREEN))
+SCREEN_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.swift")
+SCREEN = os.path.join(tempfile.gettempdir(), f"appifier-screen-{int(os.path.getmtime(SCREEN_SOURCE))}")  # Kept, because it takes long to compile.
 
 
 class AppError(Exception):
     pass
+
+
+# However a check ends, no app stays open: leaving by an exception runs `App.stop`.
+# A step is whatever happens between two messages to an app.
+STEP_LIMIT, LIMIT = 3 * 60, 20 * 60
+STARTED = time.time()
+
+
+def next_step():
+    signal.alarm(max(1, int(min(STEP_LIMIT, STARTED + LIMIT - time.time()))))
+
+
+def give_up(number, frame):
+    if number != signal.SIGALRM:
+        raise SystemExit("Stopped.")
+    raise SystemExit("FAILED: this took too long:\n" + "".join(traceback.format_stack(frame)))
+
+
+for number in (signal.SIGALRM, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(number, give_up)
+next_step()
 
 
 class App:
@@ -25,13 +47,15 @@ class App:
         self.environment = environment
         self.folder = tempfile.mkdtemp(prefix="appifier-")
         atexit.register(shutil.rmtree, self.folder, ignore_errors=True)
+        atexit.register(self.stop)
         self.socket_path = os.path.join(self.folder, "control")
         self.connection = None
         self.pid = None
 
     def open(self, document=None):
-        """Starts a new instance the way Finder does, optionally with a document."""
-        command = ["open", "-n", "-a", self.bundle]
+        """Starts a new instance the way Finder does, optionally with a document. It
+        stays in the background, so the Mac can be used meanwhile."""
+        command = ["open", "-n", "-g", "-a", self.bundle]
         command += ["--env", "APPIFIER_AUTOMATION_SOCKET=" + self.socket_path, "--env", "APPIFIER_DOWNLOADS=" + self.folder]
         for name, value in self.environment.items():
             command += ["--env", f"{name}={value}"]
@@ -55,24 +79,15 @@ class App:
         self.pid = self.state()["pid"]
         return self
 
-    def alert_after_opening(self, document, timeout=30):
-        """Opens a document in a new instance, and returns the text of the alert that
-        it shows. Ends that instance."""
-        self.open(document)
-        deadline = time.time() + timeout
-        while not os.path.exists(self.socket_path + ".alert"):
-            if time.time() > deadline:
-                raise AppError("the app did not show an alert")
-            time.sleep(0.1)
-        time.sleep(1)  # Let it appear, which must not disturb the other instance.
-        # Only this instance has the socket open.
-        pid = subprocess.run(["lsof", "-t", self.socket_path], capture_output=True, text=True).stdout.split()
-        for identifier in pid:
-            os.kill(int(identifier), signal.SIGKILL)
-        with open(self.socket_path + ".alert") as file:
-            return file.read()
+    def refusal(self, document):
+        """Opens a document in a new instance that should refuse it, and returns why."""
+        other = App(self.bundle).launch(document)
+        message = other.wait_for(lambda: other.state()["state"] == "failed" and other.state()["message"], "the refusal", 20)
+        other.quit()
+        return message
 
     def send(self, command, **arguments):
+        next_step()
         self.connection.write(json.dumps({"command": command, **arguments}) + "\n")
         self.connection.flush()
         try:
@@ -88,18 +103,17 @@ class App:
             raise AppError(answer["error"])
         return answer["result"]
 
-    def manifest(self):
-        with open(os.path.join(self.bundle, "Contents/Resources/manifest.json")) as file:
-            return json.load(file)
+    def services(self):
+        """What the app knows about its services."""
+        with open(os.path.join(self.bundle, "Contents/Resources/services.json")) as file:
+            return json.load(file)["services"]
+
+    def info(self, key):
+        plist = os.path.join(self.bundle, "Contents/Info.plist")
+        return subprocess.run(["plutil", "-extract", key, "raw", plist], capture_output=True, text=True, check=True).stdout.strip()
 
     def document_extension(self):
-        return self.manifest()["app"]["documentExtension"]
-
-    def frontend_service(self):
-        return self.manifest()["frontend"]["service"]
-
-    def frontend_port(self):
-        return self.manifest()["frontend"]["port"]
+        return self.info("UTExportedTypeDeclarations.0.UTTypeTagSpecification.public\\.filename-extension.0")
 
     # An app can have several documents open. They are counted from 0.
 
@@ -133,13 +147,15 @@ class App:
                 raise SystemExit("The app failed: " + state["message"])
             return state["state"] == "running" and state
 
-        return self.wait_for(running, "the services", timeout)
+        state = self.wait_for(running, "the services", timeout)
+        self.wait_for(lambda: self.javascript("return location.protocol", document) == "http:", "the page", 30)
+        return state
 
     def read(self, window):
         """The words that are really on the screen in a window, and where. Needs the
         permission to record the screen."""
         if not os.path.exists(SCREEN):
-            subprocess.run(["swiftc", "-o", SCREEN, os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.swift")], check=True)
+            subprocess.run(["swiftc", "-o", SCREEN, SCREEN_SOURCE], check=True)
         photo = os.path.join(self.folder, "window.png")
         subprocess.run(["screencapture", "-x", "-o", "-l", str(window), photo], capture_output=True)
         return json.loads(subprocess.run([SCREEN, photo], check=True, capture_output=True).stdout)
@@ -154,15 +170,22 @@ class App:
         word = self.wait_for(find, f"“{text}” on the screen", 20)
         self.send("click", window=word["window"], x=word["x"], y=word["y"])
 
-    def answer_password(self, password, repeated=None):
-        """Answers the password dialog. Returns what is wrong, or None once it is gone."""
-        self.wait_for(lambda: self.send("dialog"), "the password dialog", 20)
-        self.send("answer-dialog", password=password, repeated=repeated or password)
-        dialog = self.wait_for(lambda: (self.send("dialog") or {"problem": None, "busy": False}), "an answer", 20)
-        while dialog["busy"]:
-            time.sleep(0.1)
-            dialog = self.send("dialog") or {"problem": None, "busy": False}
-        return dialog["problem"]
+    def answer_password(self, password, repeated=None, end="\r"):
+        """Types into the window that asks for a password, or for a new one. Returns
+        what is then on the screen, or None once the app no longer asks."""
+        self.wait_for(lambda: self.state().get("dialog"), "the question for the password", 20)
+        time.sleep(0.7)
+        self.send("type", text=password + (f"\t{repeated or password}" if self.state()["state"] != "locked" else "") + end)
+        deadline = time.time() + 6
+        while time.time() < deadline:
+            time.sleep(0.2)
+            if not self.state().get("dialog"):
+                return None
+        return self.text()
+
+    def text(self):
+        """All words that are on the screen in windows of the app."""
+        return " ".join(word["text"] for window in self.send("windows") for word in self.read(window["number"]))
 
     def listeners(self):
         """TCP listeners of the app and of the virtual machine process it uses."""
@@ -214,10 +237,7 @@ class App:
         return "/" + self.bundle_identifier() + "/"
 
     def bundle_identifier(self):
-        plist = os.path.join(self.bundle, "Contents/Info.plist")
-        return subprocess.run(
-            ["plutil", "-extract", "CFBundleIdentifier", "raw", plist], capture_output=True, text=True, check=True
-        ).stdout.strip()
+        return self.info("CFBundleIdentifier")
 
     def is_alive(self):
         try:
@@ -233,11 +253,23 @@ class App:
                 raise AppError("the app did not quit")
             time.sleep(0.1)
 
-    def quit(self):
+    def stop(self):
+        """Makes sure that the app and its virtual machine are gone."""
+        signal.alarm(60)
+        if not self.pid:  # It started, but never answered.
+            processes = subprocess.run(["ps", "-axEww", "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
+            self.pid = next((int(line.split()[0]) for line in processes if self.socket_path in line), None)
+        if self.pid and self.is_alive():
+            try:
+                self.quit(10)
+            except AppError:
+                self.kill()
+
+    def quit(self, timeout=90):
         """Quits like the system does; the app gets time to stop its services."""
         started = time.time()
         os.kill(self.pid, signal.SIGTERM)
-        self.wait_until_gone()
+        self.wait_until_gone(timeout)
         return time.time() - started
 
     def kill(self):

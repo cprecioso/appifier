@@ -10,11 +10,11 @@ import Testing
     init() throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "appifier-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var manifest = try ManifestTests.golden()
-        manifest.encryption = .optional
-        try JSONEncoder().encode(manifest).write(to: folder.appending(path: "manifest.json"))
+        var configuration = ManifestTests.configuration
+        configuration.encryption = .optional
+        try JSONEncoder().encode(ManifestTests.golden().composition).write(to: folder.appending(path: configuration.services))
         for name in ["blank.asif", "empty.asif"] { try Data("disk".utf8).write(to: folder.appending(path: name)) }
-        resources = try AppResources(directory: folder)
+        resources = try AppResources(app: ManifestTests.app, configuration: configuration, directory: folder)
     }
 
     deinit { try? FileManager.default.removeItem(at: folder) }
@@ -37,7 +37,7 @@ import Testing
     @Test func olderDocumentsGetNewSecrets() async throws {
         let url = try await create("a.lib")
         var newer = resources.manifest
-        newer.secrets.append("NEW_PASSWORD")
+        newer.composition.secrets.append("NEW_PASSWORD")
         let before = try LibraryPackage.open(at: url, manifest: resources.manifest).info.secrets
         let after = try LibraryPackage.open(at: url, manifest: newer).info.secrets
         #expect(after["NEW_PASSWORD"]?.count == 64)
@@ -71,15 +71,12 @@ import Testing
 
     @Test func appsThatRequireEncryptionOnlyMakeEncryptedDocuments() async throws {
         let existing = try await create("a.lib"), new = folder.appending(path: "b.lib")
-        var manifest = resources.manifest
-        manifest.encryption = .always
-        try JSONEncoder().encode(manifest).write(to: folder.appending(path: "manifest.json"))
-        let strict = try AppResources(directory: folder)
+        let strict = try AppResources(app: ManifestTests.app, configuration: ManifestTests.configuration, directory: folder)
         await #expect { try await LibraryPackage.create(at: new, resources: strict) } throws: { "\($0)".contains("needs a password") }
         #expect(!FileManager.default.fileExists(atPath: new.path(percentEncoded: false)))
         // Documents from before still open.
-        #expect(try LibraryPackage.Lock(url: existing, manifest: manifest) == nil)
-        _ = try LibraryPackage.open(at: existing, manifest: manifest)
+        #expect(try LibraryPackage.Lock(url: existing, manifest: strict.manifest) == nil)
+        _ = try LibraryPackage.open(at: existing, manifest: strict.manifest)
     }
 
     @Test func refusesNewerFormats() async throws {

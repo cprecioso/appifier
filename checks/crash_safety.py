@@ -101,7 +101,13 @@ def main():
         check("kept" in shell(app, "ls /inbox"), "the folder ./inbox is kept in the document")
         errors = shell(app, "cat /sys/fs/ext4/vd*/errors_count /sys/fs/ext4/dm-*/errors_count 2>/dev/null").split()
         check(set(errors) == {"0"}, "the file system has no errors")
-        app.quit()
+        app.javascript("document.body.innerHTML = '<input>'; document.querySelector('input').focus(); return true")
+        app.send("type", text="hello")
+        app.wait_for(lambda: app.javascript("return document.querySelector('input').value") == "hello", "the typed text", 10)
+        check(not app.state()["edited"], "macOS does not take a library for an edited document after typing in the page")
+        app.javascript("setTimeout(() => confirm('Sure?'), 10); return true")
+        app.wait_for(lambda: app.state()["dialog"], "the question of the page", 20)
+        check(app.quit() < 20, "the app stops cleanly while the page asks something")
     finally:
         if app.is_alive():
             app.quit()

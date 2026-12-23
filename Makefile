@@ -4,9 +4,9 @@
 SUPPORT := build/support
 SWIFT_BIN := runtime/.build/release
 
-.PHONY: all builder guest runtime linux test clean
+.PHONY: all builder guest tools linux test clean
 
-all: builder guest runtime linux
+all: builder guest tools linux
 
 builder:
 	@mkdir -p build/bin
@@ -16,11 +16,15 @@ guest:
 	@mkdir -p $(SUPPORT)
 	@CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o $(SUPPORT)/appifier-guest ./cmd/appifier-guest
 
-runtime:
-	@mkdir -p $(SUPPORT)
+# Programs that only run while an app is built. Xcode builds the app itself.
+TOOLS := AppifierMakeDisk AppifierMakeIcon
+tools:
+	@mkdir -p build/bin
 	@# Quiet builds do not say what went wrong, so repeat a failed one.
-	@cd runtime && { xcrun swift build --configuration release --quiet 2>/dev/null || xcrun swift build --configuration release; }
-	@cp $(SWIFT_BIN)/AppifierRuntime $(SWIFT_BIN)/AppifierMakeDisk $(SWIFT_BIN)/AppifierMakeIcon runtime/runtime.entitlements $(SUPPORT)/
+	@cd runtime && for tool in $(TOOLS); do \
+		xcrun swift build --configuration release --product $$tool --quiet 2>/dev/null || xcrun swift build --configuration release --product $$tool || exit 1; \
+	done
+	@cp $(TOOLS:%=$(SWIFT_BIN)/%) build/bin/
 
 # The Linux kernel and mke2fs, from source. Only the first build takes long.
 linux:

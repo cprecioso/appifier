@@ -1,7 +1,7 @@
 import Containerization
 
 /// How far a flush by a database inside the virtual machine reaches.
-public enum DiskSync: String, Codable, Sendable {
+package enum DiskSync: String, Codable, Sendable {
     /// To the drive's permanent storage. Survives power loss.
     case full
     /// To the drive, which may keep it in its cache for a while. Survives

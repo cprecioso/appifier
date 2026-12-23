@@ -12,14 +12,14 @@ typealias StoredImage = Containerization.Image
 /// Layers are fetched one by one into the store, so a download that is
 /// interrupted continues where it stopped. After unpacking, they are deleted:
 /// containers start from copy-on-write clones of the unpacked images.
-public actor ImageLibrary {
-    public struct Progress: Sendable {
-        public enum Step: Sendable { case downloading, unpacking }
-        public var step: Step
+package actor ImageLibrary {
+    package struct Progress: Sendable {
+        package enum Step: Sendable { case downloading, unpacking }
+        package var step: Step
         /// The image being unpacked. Several are downloaded at a time.
-        public var image: String?
-        public var completedBytes: Int64 = 0
-        public var totalBytes: Int64 = 0
+        package var image: String?
+        package var completedBytes: Int64 = 0
+        package var totalBytes: Int64 = 0
     }
 
     struct Prepared: Sendable {
@@ -35,7 +35,7 @@ public actor ImageLibrary {
     private let store: ImageStore
     private let snapshots: SnapshotManager
 
-    public init(directory: URL) throws {
+    package init(directory: URL) throws {
         self.directory = directory
         content = try LocalContentStore(path: directory.appending(path: "content"))
         store = try ImageStore(path: directory, contentStore: content)
@@ -70,8 +70,8 @@ public actor ImageLibrary {
         return guestSystem
     }
 
-    private static func guestImage(_ manifest: Manifest) -> Manifest.Image { .init(reference: manifest.initImage, source: "system files") }
-    private func guestSystem(_ manifest: Manifest) -> URL { directory.appending(path: "system-\(manifest.initImage.suffix(16)).ext4") }
+    private static func guestImage(_ manifest: Manifest) -> Manifest.Image { .init(reference: manifest.composition.initImage, source: "system files") }
+    private func guestSystem(_ manifest: Manifest) -> URL { directory.appending(path: "system-\(manifest.composition.initImage.suffix(16)).ext4") }
 
     /// Downloads and unpacks images.
     private func fetch(_ missing: [Manifest.Image], _ manifest: Manifest, progress: @escaping @Sendable (Progress) -> Void) async throws {
@@ -81,7 +81,7 @@ public actor ImageLibrary {
             try Task.checkCancellation()
             progress(Progress(step: .unpacking, image: image.source))
             let stored = try await store.pull(reference: image.reference, platform: .current)
-            if image.reference == manifest.initImage {
+            if image.reference == manifest.composition.initImage {
                 try await unpackGuestSystem(stored, to: guestSystem(manifest))
             } else {
                 try await snapshots.unpack(stored)

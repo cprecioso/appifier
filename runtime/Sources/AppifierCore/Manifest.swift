@@ -1,125 +1,117 @@
 import Foundation
 
-/// What the builder decided about this app. The builder's side, with comments
-/// on every field, is internal/manifest/manifest.go.
-public struct Manifest: Codable, Sendable {
-    public static let supportedSchemaVersion = 1
+/// Everything that is particular to this app.
+package struct Manifest: Sendable {
+    package var app: App
+    package var configuration: AppConfiguration
+    package var composition: Composition
 
-    public var schemaVersion: Int
-    public var app: App
-    public var frontend: Frontend
-    public var vm: VM
-    public var diskSync: DiskSync
-    public var encryption: Encryption
-    public var initImage: String
-    public var secrets: [String]
-    /// In start order.
-    public var services: [Service]
-    public var automation: Bool
+    /// From `Info.plist`, where macOS needs it too.
+    package struct App: Sendable {
+        package var name: String
+        package var identifier: String
+        package var documentExtension: String
+        package var documentTypeName: String
 
-    public enum Encryption: String, Codable, Sendable { case never, optional, always }
+        package init(name: String, identifier: String, documentExtension: String, documentTypeName: String) {
+            (self.name, self.identifier) = (name, identifier)
+            (self.documentExtension, self.documentTypeName) = (documentExtension, documentTypeName)
+        }
 
-    public struct App: Codable, Sendable {
-        public var name: String
-        public var identifier: String
-        public var slug: String
-        public var documentExtension: String
-        public var documentTypeName: String
+        init(bundle: Bundle) throws {
+            guard let name = bundle.object(forInfoDictionaryKey: "CFBundleName") as? String, let identifier = bundle.bundleIdentifier,
+                let type = (bundle.object(forInfoDictionaryKey: "UTExportedTypeDeclarations") as? [[String: Any]])?.first,
+                let typeName = type["UTTypeDescription"] as? String,
+                let fileExtension = ((type["UTTypeTagSpecification"] as? [String: Any])?["public.filename-extension"] as? [String])?.first
+            else { throw CocoaError(.propertyListReadCorrupt) }
+            self.init(name: name, identifier: identifier, documentExtension: fileExtension, documentTypeName: typeName)
+        }
     }
 
-    public struct Frontend: Codable, Sendable {
-        public var service: String
-        public var port: Int
+    /// What the builder read from the compose file and the images. Its side, with
+    /// comments on every field, is internal/manifest/manifest.go.
+    package struct Composition: Codable, Sendable {
+        package var initImage: String
+        package var secrets: [String]
+        /// In start order.
+        package var services: [Service]
     }
 
-    public struct VM: Codable, Sendable {
-        public var cpus: Int
-        public var memoryMiB: Int
+    package struct Service: Codable, Sendable {
+        package var name: String
+        package var image: Image
+        package var hostname: String
+        package var hostnames: [String]
+        package var arguments: [String]
+        package var environment: [String: String]
+        package var user: String
+        package var workingDirectory: String
+        package var noNewPrivileges: Bool
+        package var useInit: Bool
+        package var sharedMemoryMiB: Int
+        package var stopSignal: String
+        package var stopGraceSeconds: Double
+        package var restart: Restart
+        package var healthcheck: Healthcheck?
+        package var dependsOn: [Dependency]
+        package var volumes: [Volume]
+        package var tmpfs: [Tmpfs]
+        package var hostFiles: [HostFile]
     }
 
-    public struct Service: Codable, Sendable {
-        public var name: String
-        public var image: Image
-        public var hostname: String
-        public var hostnames: [String]
-        public var arguments: [String]
-        public var environment: [String: String]
-        public var user: String
-        public var workingDirectory: String
-        public var noNewPrivileges: Bool
-        public var useInit: Bool
-        public var sharedMemoryMiB: Int
-        public var stopSignal: String
-        public var stopGraceSeconds: Double
-        public var restart: Restart
-        public var healthcheck: Healthcheck?
-        public var dependsOn: [Dependency]
-        public var volumes: [Volume]
-        public var tmpfs: [Tmpfs]
-        public var hostFiles: [HostFile]
+    package struct Image: Codable, Sendable, Hashable {
+        package var reference: String
+        package var source: String
     }
 
-    public struct Image: Codable, Sendable, Hashable {
-        public var reference: String
-        public var source: String
-    }
-
-    public struct Restart: Codable, Sendable {
-        public enum Policy: String, Codable, Sendable {
+    package struct Restart: Codable, Sendable {
+        package enum Policy: String, Codable, Sendable {
             case no
             case always
             case onFailure = "on-failure"
         }
-        public var policy: Policy
-        public var maxRetries: Int
+        package var policy: Policy
+        package var maxRetries: Int
     }
 
-    public struct Healthcheck: Codable, Sendable {
-        public var command: [String]
-        public var intervalSeconds: Double
-        public var timeoutSeconds: Double
-        public var startPeriodSeconds: Double
-        public var retries: Int
+    package struct Healthcheck: Codable, Sendable {
+        package var command: [String]
+        package var intervalSeconds: Double
+        package var timeoutSeconds: Double
+        package var startPeriodSeconds: Double
+        package var retries: Int
     }
 
-    public struct Dependency: Codable, Sendable {
-        public enum Condition: String, Codable, Sendable {
+    package struct Dependency: Codable, Sendable {
+        package enum Condition: String, Codable, Sendable {
             case started, healthy, completed
         }
-        public var service: String
-        public var condition: Condition
+        package var service: String
+        package var condition: Condition
     }
 
-    public struct Volume: Codable, Sendable {
-        public var key: String
-        public var target: String
-        public var readOnly: Bool
-        public var copyFromImage: Bool
+    package struct Volume: Codable, Sendable {
+        package var key: String
+        package var target: String
+        package var readOnly: Bool
+        package var copyFromImage: Bool
     }
 
-    public struct HostFile: Codable, Sendable {
-        public enum Kind: String, Codable, Sendable { case localtime, timezone }
-        public var target: String
-        public var kind: Kind
+    package struct HostFile: Codable, Sendable {
+        package enum Kind: String, Codable, Sendable { case localtime, timezone }
+        package var target: String
+        package var kind: Kind
     }
 
-    public struct Tmpfs: Codable, Sendable {
-        public var target: String
-        public var options: [String]
-    }
-
-    public static func load(from url: URL) throws -> Manifest {
-        let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: url))
-        guard manifest.schemaVersion == supportedSchemaVersion else {
-            throw UserFacingError("This app was built incorrectly.", detail: "Manifest version \(manifest.schemaVersion) is not supported.")
-        }
-        return manifest
+    package struct Tmpfs: Codable, Sendable {
+        package var target: String
+        package var options: [String]
     }
 
     /// Images the app needs, without repetitions.
-    public var images: [Image] {
+    package var images: [Image] {
         var seen = Set<String>()
-        return services.map(\.image).filter { seen.insert($0.reference).inserted }
+        return composition.services.map(\.image).filter { seen.insert($0.reference).inserted }
     }
 }
 

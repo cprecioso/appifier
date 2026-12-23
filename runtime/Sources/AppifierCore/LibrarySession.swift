@@ -2,8 +2,8 @@ import Foundation
 import os
 
 /// Runs the services of one open document, from opening to closing.
-public actor LibrarySession {
-    public enum State: Sendable {
+package actor LibrarySession {
+    package enum State: Sendable {
         /// Getting ready. `fraction` is nil when the end cannot be predicted.
         case starting(message: String, detail: String, fraction: Double?)
         case running(any FrontendTransport)
@@ -30,7 +30,7 @@ public actor LibrarySession {
     /// Of the run that ended last, for encrypted documents.
     private var lastLogs = ""
 
-    public init(library: LibraryPackage, resources: AppResources, paths: AppPaths, images: ImageLibrary) {
+    package init(library: LibraryPackage, resources: AppResources, paths: AppPaths, images: ImageLibrary) {
         self.library = library
         self.resources = resources
         self.paths = paths
@@ -38,15 +38,15 @@ public actor LibrarySession {
         logger = Logger(subsystem: resources.manifest.app.identifier, category: "session")
     }
 
-    public nonisolated var state: State { observedState.value }
-    public nonisolated var states: AsyncStream<State> { observedState.values() }
+    package nonisolated var state: State { observedState.value }
+    package nonisolated var states: AsyncStream<State> { observedState.values() }
 
     /// Log files of this document's services. Nil if it is encrypted: then its logs
     /// are inside it, see `logText`.
-    public nonisolated var logDirectory: URL? { library.isEncrypted ? nil : paths.logs.appending(path: library.info.id.uuidString) }
+    package nonisolated var logDirectory: URL? { library.isEncrypted ? nil : paths.logs.appending(path: library.info.id.uuidString) }
 
     /// The logs of an encrypted document.
-    public func logText() async -> String {
+    package func logText() async -> String {
         if let pod, let text = try? await pod.libraryLogText() { return text }
         return pod?.recentLogText ?? lastLogs
     }
@@ -54,7 +54,7 @@ public actor LibrarySession {
     // MARK: Start
 
     /// Starts the services. Also starts them again after a failure.
-    public func start() {
+    package func start() {
         guard work == nil, !isStopping else { return }
         work = Task {
             do {
@@ -86,7 +86,7 @@ public actor LibrarySession {
         let pod = try await ServicePod.boot(resources: resources, images: prepared, library: library, scratch: scratch.url, logs: logDirectory)
         self.pod = pod
 
-        let host = "\(manifest.app.slug).localhost"
+        let host = manifest.configuration.frontend.host
         try await withThrowingTaskGroup(of: Bool.self) { group in
             group.addTask { [observedState] in
                 try await pod.startServices { service in
@@ -106,7 +106,7 @@ public actor LibrarySession {
             }
             group.addTask {
                 try await Task.sleep(for: Self.startLimit)
-                throw UserFacingError("The page did not appear.", detail: "“\(manifest.frontend.service)” did not answer on port \(manifest.frontend.port).")
+                throw UserFacingError("The page did not appear.", detail: "“\(manifest.configuration.frontend.service)” did not answer on port \(manifest.configuration.frontend.port).")
             }
             while let ready = try await group.next(), !ready {}
             group.cancelAll()
@@ -114,7 +114,7 @@ public actor LibrarySession {
 
         let transport = try await LoopbackProxy.start(host: host, dial: pod.dial)
         self.transport = transport
-        try? library.record(images: Dictionary(uniqueKeysWithValues: manifest.services.map { ($0.name, $0.image.reference) }))
+        try? library.record(images: Dictionary(uniqueKeysWithValues: manifest.composition.services.map { ($0.name, $0.image.reference) }))
         logger.info("running")
         set(.running(transport))
         Task { await self.noticeUnexpectedEnd(of: pod) }
@@ -149,7 +149,7 @@ public actor LibrarySession {
     // MARK: Create
 
     /// Makes a new document, encrypted if there is a password. See `LibraryPackage`.
-    public static func createLibrary(
+    package static func createLibrary(
         at url: URL, password: String?, resources: AppResources, paths: AppPaths, images: ImageLibrary, progress: @escaping @Sendable (State) -> Void
     ) async throws -> (key: LibraryKey?, isRemembered: Bool) {
         guard let password else { return try await LibraryPackage.create(at: url, resources: resources) }
@@ -165,7 +165,7 @@ public actor LibrarySession {
     // MARK: Stop
 
     /// Shuts the services down and releases the document. Safe to call at any time.
-    public func stop() async {
+    package func stop() async {
         guard !isStopping else {
             _ = try? await observedState.first { if case .stopped = $0 { true } else { false } }
             return
@@ -197,28 +197,28 @@ public actor LibrarySession {
 
     // MARK: Diagnosis
 
-    public var serviceStatuses: [String: ServiceStatus] { pod?.statuses ?? [:] }
+    package var serviceStatuses: [String: ServiceStatus] { pod?.statuses ?? [:] }
 
     /// For automated tests only.
-    public func crash(service: String) async throws { try await pod?.crash(service) }
+    package func crash(service: String) async throws { try await pod?.crash(service) }
 
     /// For automated tests only: as if the virtual machine had failed, and the user
     /// tries again.
-    public func restart() async {
+    package func restart() async {
         guard !isStopping, work == nil else { return }
         await tearDown()
         start()
     }
 
     /// For automated tests only. See `NetworkNeighbour`.
-    public func neighbour() async throws -> NetworkNeighbour {
+    package func neighbour() async throws -> NetworkNeighbour {
         guard let pod, let scratch else { throw UserFacingError("The library is not running.") }
         let system = try await images.prepare(resources.manifest) { _ in }.guestSystem
         return try await NetworkNeighbour.boot(resources: resources, guestSystem: system, internet: pod.internet, scratch: scratch.url)
     }
 
     /// For automated tests only. Runs a command and passes on what it prints.
-    public func run(_ command: [String], in service: String, timeout: Double) async throws -> (status: Int32, output: String) {
+    package func run(_ command: [String], in service: String, timeout: Double) async throws -> (status: Int32, output: String) {
         guard let pod else { throw UserFacingError("The library is not running.") }
         let lines = Observed<[String]>([])
         let writer = LineWriter { line in lines.update { $0.append(line) } }

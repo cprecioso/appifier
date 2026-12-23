@@ -1,10 +1,9 @@
 import AppifierCore
 import WebKit
 
-/// Keeps the web data of an encrypted document in memory, and what matters of it
-/// in the document: cookies, for logins, and local storage, for preferences.
+/// Keeps the web data of an encrypted library in memory, and what matters of it
+/// in the library: cookies, for logins, and local storage, for preferences.
 /// WebKit would keep everything in files that anyone can read.
-@MainActor
 struct EncryptedWebData {
     let store = WKWebsiteDataStore.nonPersistent()
     private let library: LibraryPackage

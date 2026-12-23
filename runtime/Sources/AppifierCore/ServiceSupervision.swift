@@ -70,8 +70,8 @@ enum Supervision {
 }
 
 /// What is known about one service right now.
-public struct ServiceStatus: Sendable {
-    public enum Phase: Sendable, Equatable {
+package struct ServiceStatus: Sendable {
+    package enum Phase: Sendable, Equatable {
         case waiting
         case running(pid: Int32)
         /// It ended and will be started again.
@@ -79,12 +79,12 @@ public struct ServiceStatus: Sendable {
         /// It ended for good.
         case finished(code: Int32)
     }
-    public enum Health: String, Sendable { case unknown, starting, healthy, unhealthy }
+    package enum Health: String, Sendable { case unknown, starting, healthy, unhealthy }
 
-    public internal(set) var phase = Phase.waiting
-    public internal(set) var health = Health.unknown
+    package internal(set) var phase = Phase.waiting
+    package internal(set) var health = Health.unknown
     /// How many times it ended although it should be running.
-    public internal(set) var restarts = 0
+    package internal(set) var restarts = 0
 
     mutating func apply(_ event: Supervision.Event) {
         switch event.event {

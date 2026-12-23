@@ -16,15 +16,15 @@ import Synchronization
 ///
 /// Holding an instance means holding the lock. The document can be moved or renamed
 /// meanwhile, like any other.
-public final class LibraryPackage: Sendable {
-    public struct Info: Codable, Sendable {
+package final class LibraryPackage: Sendable {
+    package struct Info: Codable, Sendable {
         static let plainFormat = 1
         static let encryptedFormat = 2
 
         var format: Int
         /// The app that made the document. Other apps cannot make sense of it.
         var app: String
-        public var id: UUID
+        package var id: UUID
         var created: Date
         var secrets: [String: String]
         /// The images that last ran on this data, by service. Newer versions of
@@ -51,7 +51,7 @@ public final class LibraryPackage: Sendable {
 
     /// Changes only when a deleted document is recovered.
     private let place: Mutex<Place>
-    public let info: Info
+    package let info: Info
     let key: LibraryKey?
     private let keyID: UUID?
 
@@ -78,7 +78,7 @@ public final class LibraryPackage: Sendable {
 
     /// Where the document is now. Nil when it was deleted, which is also how a move
     /// to another disk ends.
-    public var url: URL? {
+    package var url: URL? {
         place.withLock { place in
             var status = stat()
             guard let url = place.folder.url, fstat(place.disk.fileDescriptor, &status) == 0, status.st_nlink > 0 else { return nil }
@@ -98,7 +98,7 @@ public final class LibraryPackage: Sendable {
         return URL(filePath: "/.vol/\(status.st_dev)/\(status.st_ino)", directoryHint: .notDirectory)
     }
 
-    public var isEncrypted: Bool { key != nil }
+    package var isEncrypted: Bool { key != nil }
 
     private init(place: consuming sending Place, info: Info, key: LibraryKey?, keyID: UUID?) {
         self.place = Mutex(place)
@@ -110,7 +110,7 @@ public final class LibraryPackage: Sendable {
     // MARK: Create
 
     /// What it takes to make an encrypted document.
-    public struct Encryption: Sendable {
+    package struct Encryption: Sendable {
         let password: String
         let guestSystem: URL
         /// For temporary files, which hold nothing secret.
@@ -120,9 +120,9 @@ public final class LibraryPackage: Sendable {
     /// Makes a new document. It appears at `url` in one step, complete. Returns
     /// its key if it is encrypted, and whether this Mac could save that.
     @discardableResult
-    public static func create(at url: URL, resources: AppResources, encryption: Encryption? = nil) async throws -> (key: LibraryKey?, isRemembered: Bool) {
+    package static func create(at url: URL, resources: AppResources, encryption: Encryption? = nil) async throws -> (key: LibraryKey?, isRemembered: Bool) {
         // Whatever went wrong before this: never without a password then.
-        guard encryption != nil || resources.manifest.encryption != .always else {
+        guard encryption != nil || resources.manifest.configuration.encryption != .always else {
             throw UserFacingError("“\(url.lastPathComponent)” needs a password.", detail: "\(resources.manifest.app.name) encrypts every new library.")
         }
         try checkLocation(url.deletingLastPathComponent())
@@ -141,7 +141,7 @@ public final class LibraryPackage: Sendable {
                 app: manifest.app.identifier,
                 id: UUID(),
                 created: .now,
-                secrets: Dictionary(uniqueKeysWithValues: manifest.secrets.map { ($0, randomSecret()) }),
+                secrets: Dictionary(uniqueKeysWithValues: manifest.composition.secrets.map { ($0, randomSecret()) }),
                 images: [:]
             )
             let key = encryption.map { _ in LibraryKey() }, keyID = encryption.map { _ in UUID() }
@@ -171,7 +171,7 @@ public final class LibraryPackage: Sendable {
 
     /// Opens a document, or says why that is not possible. Encrypted ones need the
     /// key, which `LibraryLock` finds.
-    public static func open(at url: URL, manifest: Manifest, key: LibraryKey? = nil) throws -> LibraryPackage {
+    package static func open(at url: URL, manifest: Manifest, key: LibraryKey? = nil) throws -> LibraryPackage {
         let name = displayName(url)
         let (folder, data) = try readInfo(at: url, manifest: manifest)
         var info: Info, keyID: UUID?
@@ -197,7 +197,7 @@ public final class LibraryPackage: Sendable {
         }
         let usedKey = keyID == nil ? nil : key
         // A newer build of the app can need secrets that older documents do not have.
-        let missing = manifest.secrets.filter { info.secrets[$0] == nil }
+        let missing = manifest.composition.secrets.filter { info.secrets[$0] == nil }
         if !missing.isEmpty {
             for name in missing { info.secrets[name] = randomSecret() }
             do {
@@ -251,8 +251,8 @@ public final class LibraryPackage: Sendable {
     // MARK: Encryption
 
     /// An encrypted document that is not open yet: finds its key.
-    public struct Lock: Sendable {
-        public enum Lookup: Sendable {
+    package struct Lock: Sendable {
+        package enum Lookup: Sendable {
             case found(LibraryKey)
             /// This Mac never had the key, or lost it.
             case missing
@@ -260,13 +260,13 @@ public final class LibraryPackage: Sendable {
             case refused
         }
 
-        public let name: String
+        package let name: String
         private let folder: OpenFolder
         private let sealed: SealedInfo
         private var entry: KeychainEntry { KeychainEntry(app: sealed.app, keyID: sealed.keyID) }
 
         /// Nil if the document is not encrypted.
-        public init?(url: URL, manifest: Manifest) throws {
+        package init?(url: URL, manifest: Manifest) throws {
             name = displayName(url)
             let (folder, data) = try readInfo(at: url, manifest: manifest)
             do {
@@ -279,11 +279,11 @@ public final class LibraryPackage: Sendable {
         }
 
         /// Where the document is now, in case it was moved meanwhile.
-        public var url: URL? { folder.url }
-        public func isAt(_ url: URL) -> Bool { (try? OpenFolder(at: url))?.isSame(as: folder) == true }
+        package var url: URL? { folder.url }
+        package func isAt(_ url: URL) -> Bool { (try? OpenFolder(at: url))?.isSame(as: folder) == true }
 
         /// Looks in the Keychain. macOS may ask the user something meanwhile.
-        @concurrent public func findKey() async -> Lookup {
+        @concurrent package func findKey() async -> Lookup {
             switch entry.find() {
             case .found(let key): opens(with: key) ? .found(key) : .missing
             case .missing: .missing
@@ -291,7 +291,7 @@ public final class LibraryPackage: Sendable {
             }
         }
 
-        @concurrent public func key(password: String) async throws -> LibraryKey {
+        @concurrent package func key(password: String) async throws -> LibraryKey {
             do {
                 guard let key = LibraryKey(try PasswordFile.open(folder.read("Key.age"), password: password)) else { throw PasswordFile.Failure.damaged }
                 guard opens(with: key) else { throw UserFacingError("“\(name)” is damaged.", detail: "Restore the library from a backup.") }
@@ -306,20 +306,20 @@ public final class LibraryPackage: Sendable {
         }
 
         /// False when macOS does not allow it. The document opens anyway.
-        @concurrent public func remember(_ key: LibraryKey) async -> Bool { entry.save(key, label: "Library “\(name)”") }
+        @concurrent package func remember(_ key: LibraryKey) async -> Bool { entry.save(key, label: "Library “\(name)”") }
 
         /// Proves that a key is the right one before anything uses it.
         private func opens(with key: LibraryKey) -> Bool { (try? unseal(sealed, with: key)) != nil }
     }
 
     /// For automated tests: macOS then refuses where it would ask the user.
-    public static func neverAskForKeychainAccess() { SecKeychainSetUserInteractionAllowed(false) }
+    package static func neverAskForKeychainAccess() { SecKeychainSetUserInteractionAllowed(false) }
 
     /// Whether the password can still work, as far as one can tell without it.
-    public var hasKeyFile: Bool { (try? folder.read("Key.age")).map(PasswordFile.isWellFormed) ?? false }
+    package var hasKeyFile: Bool { (try? folder.read("Key.age")).map(PasswordFile.isWellFormed) ?? false }
 
     /// Does not need the old password, because this Mac has the key.
-    @concurrent public func changePassword(to password: String) async throws {
+    @concurrent package func changePassword(to password: String) async throws {
         guard let key else { return }
         do {
             let file = try Self.writeKeyFile(key, password: password, in: folder)
@@ -331,12 +331,12 @@ public final class LibraryPackage: Sendable {
 
     /// Cookies and local storage of the page, from the last time. Only for encrypted
     /// documents: WebKit keeps those of others itself, readable for anyone.
-    public var webData: Data? {
+    package var webData: Data? {
         guard let key, let sealed = try? folder.read("Web.sealed") else { return nil }
         return try? key.open(sealed, for: .web, library: info.id)
     }
 
-    public func save(webData: Data) throws {
+    package func save(webData: Data) throws {
         guard let key else { return }
         try folder.write(key.seal(webData, for: .web, library: info.id), to: "Web.sealed")
     }
@@ -352,17 +352,17 @@ public final class LibraryPackage: Sendable {
     // MARK: Moved and deleted documents
 
     /// Throws when the document is now in a place where it cannot stay open.
-    public func checkPlace() throws { if let url { try Self.checkLocation(url) } }
+    package func checkPlace() throws { if let url { try Self.checkLocation(url) } }
 
     /// Whether `url` is up to date.
-    public func isAt(_ url: URL?) -> Bool {
+    package func isAt(_ url: URL?) -> Bool {
         guard let url, let current = self.url else { return false }
         return url.lastPathComponent == current.lastPathComponent && (try? OpenFolder(at: url))?.isSame(as: folder) == true
     }
 
     /// Saves a deleted document in a new place, near the old one if possible. Only
     /// call this when nothing uses its disk any more. Returns the new place.
-    @concurrent public func recover() async throws -> URL {
+    @concurrent package func recover() async throws -> URL {
         let (last, disk, keyFile) = place.withLock { ($0.url, $0.disk, $0.keyFile) }
         let files = FileManager.default
         var parent = last.deletingLastPathComponent()
@@ -398,7 +398,7 @@ public final class LibraryPackage: Sendable {
 
     /// Identifies this copy of the document. Finder duplicates share `info.id`,
     /// but must not share cookies or be confused with each other.
-    public var copyIdentifier: UUID {
+    package var copyIdentifier: UUID {
         var bytes = info.id.uuid
         withUnsafeMutableBytes(of: &bytes) { bytes in
             withUnsafeBytes(of: folder.inode) { inode in
@@ -410,7 +410,7 @@ public final class LibraryPackage: Sendable {
 
     /// Live databases need real file locks and flushes, which synced folders and
     /// network drives do not give. And the Trash can be emptied at any time.
-    public static func checkLocation(_ url: URL) throws {
+    package static func checkLocation(_ url: URL) throws {
         if FileManager.default.isUbiquitousItem(at: url) || isInTestFolder(url) {
             throw UserFacingError("Libraries cannot be kept in iCloud Drive.", detail: "Move “\(displayName(url))” to a folder that is not synced, and open it there.")
         }

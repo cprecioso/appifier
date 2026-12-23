@@ -11,6 +11,7 @@ let containerization: [Target.Dependency] = [
 let package = Package(
     name: "AppifierRuntime",
     platforms: [.macOS("26.0")],
+    products: [.library(name: "AppifierRuntime", targets: ["AppifierRuntime"])],
     dependencies: [
         // Pre-1.0 and breaking between minor versions, so pinned exactly.
         // Keep `InitImageTag` in internal/images/images.go in step with it.
@@ -19,6 +20,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-crypto.git", from: "4.0.0"),
     ],
     targets: [
+        // The app. The project of each app only passes in its configuration.
+        .target(name: "AppifierRuntime", dependencies: ["AppifierCore"], swiftSettings: [.defaultIsolation(MainActor.self)]),
         // Everything except the user interface: document, images, virtual machine, proxy.
         .target(
             name: "AppifierCore",
@@ -28,8 +31,6 @@ let package = Package(
                 .product(name: "NIOPosix", package: "swift-nio"),
             ]
         ),
-        // The generic app that the builder copies into every generated .app.
-        .executableTarget(name: "AppifierRuntime", dependencies: ["AppifierCore"]),
         // Build-time tool: writes the formatted, empty disk image that new documents start from.
         .executableTarget(
             name: "AppifierMakeDisk",

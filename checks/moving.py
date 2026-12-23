@@ -107,7 +107,7 @@ def closes(app, words, timeout=60):
         text = file.read()
     for word in words:
         check(word in text, "the app says: " + " ".join(text.split("\n")))
-    app.wait_for(lambda: app.send("dismiss-sheet"), "the sheet", 10)
+    app.wait_for(lambda: app.send("dismiss-alert"), "the button of the message", 10)
     app.wait_until_gone()
 
 
@@ -154,7 +154,7 @@ def main():
         check(True, "and a move in Finder")
         place.leave_decoy(old)
         add(app, "after the move")
-        check("already open" in App(options.app).alert_after_opening(library), "a second open is still refused")
+        check("already open" in app.refusal(library), "a second open is still refused")
         if options.encrypted:
             app.send("change-password")
             check(app.answer_password(SECOND) is None and leaks.library_key(library, SECOND, AGE), "the new password is in the moved library")

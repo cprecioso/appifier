@@ -5,7 +5,7 @@ import WebKit
 ///
 /// Everything about that choice is behind this protocol, so another way in can
 /// replace the one in LoopbackProxy.swift without touching the rest of the app.
-public protocol FrontendTransport: Sendable {
+package protocol FrontendTransport: Sendable {
     /// The address of the page.
     var url: URL { get }
     /// Makes a web view that uses this store go through the transport. Has to
@@ -15,4 +15,4 @@ public protocol FrontendTransport: Sendable {
 }
 
 /// Opens a new connection to the page's port in the virtual machine.
-public typealias FrontendDialer = @Sendable () async throws -> FileHandle
+package typealias FrontendDialer = @Sendable () async throws -> FileHandle

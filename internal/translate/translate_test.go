@@ -72,7 +72,7 @@ func write(t *testing.T, path, text string) {
 }
 
 // The golden file is also read by the runtime's tests, which keeps both
-// descriptions of the manifest in step. Refresh it with: go test ./internal/translate -update
+// descriptions of it in step. Refresh it with: go test ./internal/translate -update
 func TestPaperlessManifest(t *testing.T) {
 	cfg, err := config.Load("../../examples/paperless/appifier.yaml")
 	if err != nil {
@@ -87,7 +87,7 @@ func TestPaperlessManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = append(got, '\n')
-	const golden = "../../testdata/manifest.golden.json"
+	const golden = "../../testdata/services.golden.json"
 	if *update {
 		write(t, golden, string(got))
 	}

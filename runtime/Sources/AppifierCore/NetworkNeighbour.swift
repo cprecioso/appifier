@@ -4,7 +4,7 @@ import Foundation
 /// A second virtual machine on the network of an open document, for automated
 /// tests of the firewall. Unlike a test script on the Mac, it needs no Local
 /// Network permission to reach the document's virtual machine.
-public final class NetworkNeighbour: Sendable {
+package final class NetworkNeighbour: Sendable {
     private static let container = "neighbour"
     private let pod: LinuxPod
 
@@ -26,7 +26,7 @@ public final class NetworkNeighbour: Sendable {
     }
 
     /// Returns "connected", or why not.
-    public func connect(to address: String) async throws -> String {
+    package func connect(to address: String) async throws -> String {
         let output = Observed("")
         let process = try await pod.execInContainer(Self.container, processID: UUID().uuidString) { process in
             process.arguments = ["/appifier-guest", "dial", address]
@@ -38,5 +38,5 @@ public final class NetworkNeighbour: Sendable {
         return status.exitCode == 0 ? "connected" : output.value
     }
 
-    public func stop() async { try? await pod.stop() }
+    package func stop() async { try? await pod.stop() }
 }
