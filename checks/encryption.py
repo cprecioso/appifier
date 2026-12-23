@@ -67,6 +67,28 @@ def digest(path):
         return hashlib.file_digest(file, "sha256").digest()
 
 
+def unencrypted(library):
+    return lambda path: shutil.copyfile(os.path.join(library, "data.asif"), path)
+
+
+def foreign(folder):
+    """An image that Apple's tools encrypted with another key."""
+
+    def damage(path):
+        os.remove(path)
+        arguments = ["diskutil", "image", "create", "blank", "--stdinpassphrase", "--encrypt", "--format", "ASIF", "--size", "64g", "--fs", "none", path]
+        subprocess.run(arguments, input=b"another key", check=True, capture_output=True)
+
+    return damage
+
+
+def garbled(path):
+    """Noise everywhere behind the header with the keys."""
+    with open(path, "r+b") as file:
+        file.seek(1 << 20)
+        file.write(os.urandom(os.path.getsize(path) - (1 << 20)))
+
+
 def read_dialog(app, how):
     """Opens the dialog for a new library like people do, and returns the words that are really in it."""
     app.click("New ") if how == "click" else app.send("new-panel")
@@ -160,8 +182,11 @@ def main():
             found, _ = leaks.search(needles, leaks.places(app, folder), START)
             check(not found, f"while {when}: nothing of the encrypted library can be read {found or ''}")
 
+        disks = leaks.attached(app, secret)
+        check(len(disks) == 2 and not leaks.readable(disks), "other programs cannot open its attached disks")
         search("open")
         app.quit()
+        check(not leaks.still_attached(disks), "after quitting, they are detached")
         check(sorted(os.listdir(secret)) == ["Info.json", "Key.age", "Web.sealed", "data.asif", "lock"], "the closed library has only the files it should")
         search("closed")
         log = leaks.system_log(app, START)
@@ -230,13 +255,16 @@ def main():
         app.quit()
 
         disk = os.path.join(copy, "data.asif")
-        shutil.copyfile(os.path.join(plain, "data.asif"), disk)  # Under this key, it reads as noise.
-        before = digest(disk)
-        app = App(options.app).launch(copy)
-        failed = app.wait_for(lambda: app.state()["state"] == "failed" and app.state(), "the failure", 60)
-        check("damaged" in failed["message"] and "backup" in failed["message"], "a damaged disk is reported: " + " ".join(failed["message"].split("\n")[:2]))
-        app.quit()
-        check(digest(disk) == before, "and never formatted or changed")
+        for name, damage in {"unencrypted": unencrypted(plain), "foreign": foreign(folder), "garbled": garbled, "cut off": lambda path: os.truncate(path, 5 << 20)}.items():
+            shutil.copyfile(os.path.join(secret, "data.asif"), disk)
+            damage(disk)
+            before = digest(disk)
+            app = App(options.app).launch(copy)
+            failed = app.wait_for(lambda: app.state()["state"] == "failed" and app.state(), "the failure", 60)
+            check("damaged" in failed["message"] and "backup" in failed["message"], f"a disk that is {name} is reported: " + " ".join(failed["message"].split("\n")[:2]))
+            check(not leaks.attached(app, copy), "and not left attached")
+            app.quit()
+            check(digest(disk) == before, "nor formatted or changed")
 
         # A new build of the app.
         # This one encrypts every new library.

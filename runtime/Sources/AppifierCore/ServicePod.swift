@@ -14,8 +14,8 @@ import SystemPackage
 final class ServicePod: Sendable {
     private static let bridge = "appifier-bridge"
     private static let bridgePort: UInt32 = 5000
-    private static let dataVolume = EncryptedDisk.dataVolume
-    private static let toolsVolume = EncryptedDisk.toolsVolume
+    private static let dataVolume = LayeringVirtualMachineManager.dataVolume
+    private static let toolsVolume = "tools"
     /// Folder on the document's disk, and in the bridge. Only used when encrypted.
     private static let logsFolder = "logs"
 
@@ -41,30 +41,34 @@ final class ServicePod: Sendable {
     // MARK: Boot
 
     static func boot(
-        resources: AppResources, images: ImageLibrary.Prepared, library: LibraryPackage, scratch: URL, logs directory: URL?
+        resources: AppResources, images: ImageLibrary.Prepared, library: LibraryPackage, disks: EncryptedDisks?, scratch: URL, logs directory: URL?
     ) async throws -> ServicePod {
         let manifest = resources.manifest
         let services = manifest.composition.services.map { $0.resolving(secrets: library.info.secrets) }
         let memory = UInt64(manifest.configuration.virtualMachine.memoryMiB) << 20
         let internet = try InternetAccess()
-        let libraryDisk = try library.disk(), disk = libraryDisk.path(percentEncoded: false)
-
         let tools = scratch.appending(path: "tools.ext4")
         let bridgeRoot = scratch.appending(path: "bridge.ext4")
         var volumes: [LinuxPod.PodVolume] = [
             .init(name: toolsVolume, source: .diskImage(path: tools, readOnly: true), format: "ext4"),
-            .init(name: dataVolume, source: .diskImage(path: libraryDisk), format: "ext4"),
         ]
-        var modes = [disk: manifest.configuration.virtualMachine.diskSync.rawValue]
-        var base: any VirtualMachineManager = manager(resources: resources, guestSystem: images.guestSystem)
-        if let key = library.key {
-            base = UnlockingVirtualMachineManager(base: base, disk: EncryptedDisk(key: key.diskKey))
-            let changes = scratch.appending(path: "scratch.img")
-            try makeSparseFile(at: changes, size: EncryptedDisk.scratchSize)
-            modes[changes.path(percentEncoded: false)] = "none"
-            volumes.insert(.init(name: EncryptedDisk.scratchVolume, source: .diskImage(path: changes), format: "ext4"), at: 1)
+        let base = manager(resources: resources, guestSystem: images.guestSystem)
+        let manager: any VirtualMachineManager
+        if let disks {
+            var devices: [String: (disk: FileHandle, isDisposable: Bool)] = [:]
+            for (name, disk) in [(LayeringVirtualMachineManager.scratchVolume, disks.scratch), (dataVolume, disks.library)] {
+                let file = scratch.appending(path: "\(name).placeholder"), path = file.path(percentEncoded: false)
+                guard FileManager.default.createFile(atPath: path, contents: Data(count: 4096)) else { throw CocoaError(.fileWriteUnknown) }
+                volumes.append(.init(name: name, source: .diskImage(path: file), format: "ext4"))
+                devices[path] = (disk.device, name != dataVolume)
+            }
+            manager = DiskSyncVirtualMachineManager(base: LayeringVirtualMachineManager(base: base), modes: [:], devices: devices)
+        } else {
+            let disk = try library.disk()
+            volumes.append(.init(name: dataVolume, source: .diskImage(path: disk), format: "ext4"))
+            manager = DiskSyncVirtualMachineManager(base: base, modes: [disk.path(percentEncoded: false): manifest.configuration.virtualMachine.diskSync.rawValue])
         }
-        let manager = DiskSyncVirtualMachineManager(base: base, modes: modes), podVolumes = volumes
+        let podVolumes = volumes
         try makeToolsDisk(at: tools, resources: resources)
         try FileManager.default.copyItem(at: tools, to: bridgeRoot)
 
@@ -123,12 +127,6 @@ final class ServicePod: Sendable {
             initialFilesystem: .block(format: "ext4", source: guestSystem.path(percentEncoded: false), destination: "/", options: ["ro"]))
     }
 
-    private static func makeSparseFile(at url: URL, size: off_t) throws {
-        let path = url.path(percentEncoded: false)
-        guard FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]), truncate(path, size) == 0
-        else { throw POSIXError.current }
-    }
-
     private func setUpFirewall(_ mode: String) async throws {
         let output = Observed("")
         let process = try await pod.execInContainer(Self.bridge, processID: "firewall") { process in
@@ -158,15 +156,13 @@ final class ServicePod: Sendable {
             runtimeOptions: ["vzDiskImageSynchronizationMode=none"])
     }
 
-    /// A small disk with the guest programs. It doubles as the bridge's root.
+    /// A small disk with the guest program. It doubles as the bridge's root.
     static func makeToolsDisk(at url: URL, resources: AppResources) throws {
         let disk = try EXT4.Formatter(FilePath(url.path(percentEncoded: false)), minDiskSize: 16 << 20)
-        for (name, file) in ["appifier-guest": resources.guestProgram, "mke2fs": resources.diskFormatter] {
-            guard let program = InputStream(url: file) else { throw CocoaError(.fileReadNoSuchFile) }
-            program.open()
-            defer { program.close() }
-            try disk.create(path: FilePath("/\(name)"), mode: EXT4.Inode.Mode(.S_IFREG, 0o755), buf: program)
-        }
+        guard let program = InputStream(url: resources.guestProgram) else { throw CocoaError(.fileReadNoSuchFile) }
+        program.open()
+        defer { program.close() }
+        try disk.create(path: FilePath("/appifier-guest"), mode: EXT4.Inode.Mode(.S_IFREG, 0o755), buf: program)
         for directory in ["/dev", "/etc", "/proc", "/sys"] {
             try disk.create(path: FilePath(directory), mode: EXT4.Inode.Mode(.S_IFDIR, 0o755))
         }
@@ -407,7 +403,7 @@ final class ServicePod: Sendable {
     /// unmounts the document's disk and turns the machine off.
     func stop() async throws {
         for task in healthChecks.value { task.cancel() }
-        // Gives space that was freed inside back to the Mac. `UnlockingAgent` does it
+        // Gives space that was freed inside back to the Mac. `LayeringAgent` does it
         // for encrypted documents.
         try? await pod.filesystemOperation(volume: Self.dataVolume, operation: .trim)
         for service in services.reversed() {

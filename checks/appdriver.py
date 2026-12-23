@@ -52,18 +52,23 @@ class App:
         self.connection = None
         self.pid = None
 
-    def open(self, document=None):
-        """Starts a new instance the way Finder does, optionally with a document. It
+    def open(self, *documents, wait=True):
+        """Starts a new instance the way Finder does, optionally with documents. It
         stays in the background, so the Mac can be used meanwhile."""
         command = ["open", "-n", "-g", "-a", self.bundle]
         command += ["--env", "APPIFIER_AUTOMATION_SOCKET=" + self.socket_path, "--env", "APPIFIER_DOWNLOADS=" + self.folder]
         for name, value in self.environment.items():
             command += ["--env", f"{name}={value}"]
-        subprocess.run(command + ([document] if document else []), check=True)
+        process = subprocess.Popen(command + [document for document in documents if document])
+        if wait and process.wait() != 0:
+            raise AppError("the app could not be opened")
 
     def launch(self, document=None):
         """Like open, and then takes control of the app."""
         self.open(document)
+        return self.connect()
+
+    def connect(self):
         deadline = time.time() + 20
         while True:
             try:
@@ -153,10 +158,14 @@ class App:
 
     def read(self, window):
         """The words that are really on the screen in a window, and where. Needs the
-        permission to record the screen."""
+        permission to record the screen, and a display that is on: without one, macOS
+        has no picture of the window."""
         if not os.path.exists(SCREEN):
             subprocess.run(["swiftc", "-o", SCREEN, SCREEN_SOURCE], check=True)
         photo = os.path.join(self.folder, "window.png")
+        subprocess.run(["caffeinate", "-u", "-t", "1"])
+        if os.path.exists(photo):
+            os.remove(photo)
         subprocess.run(["screencapture", "-x", "-o", "-l", str(window), photo], capture_output=True)
         return json.loads(subprocess.run([SCREEN, photo], check=True, capture_output=True).stdout)
 
@@ -272,10 +281,16 @@ class App:
         self.wait_until_gone(timeout)
         return time.time() - started
 
-    def kill(self):
-        """Simulates a crash of the app and of its virtual machine."""
-        vms = self.vm_pids()
-        for pid in [str(self.pid)] + vms:
+    def guardians(self):
+        """Processes that detach the disks of encrypted libraries, see AttachedDisk.swift."""
+        output = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout
+        processes = [line.split(None, 2) for line in output.splitlines()]
+        return [pid for pid, parent, command in processes if parent == str(self.pid) and "appifier-disk" in command]
+
+    def kill(self, others=None):
+        """Simulates a crash of the app, and of its virtual machine or of other processes."""
+        others = self.vm_pids() if others is None else others
+        for pid in [str(self.pid)] + others:
             try:
                 os.kill(int(pid), signal.SIGKILL)
             except ProcessLookupError:

@@ -10,7 +10,6 @@
 //	launch <config>                    become the service (used by supervise)
 //	init <command...>                  minimal PID 1, for "init: true"
 //	kill <pid>                         crash a service on purpose, for tests
-//	disk open|format|scratch ...       unlock the disk of an encrypted library
 //	write-logs|show-logs <folder>      keep logs inside an encrypted library
 package main
 
@@ -26,7 +25,7 @@ import (
 
 func main() {
 	if len(os.Args) < 3 {
-		fatal("usage: appifier-guest forward|firewall|dial|supervise|launch|init|kill|disk|write-logs|show-logs <argument>")
+		fatal("usage: appifier-guest forward|firewall|dial|supervise|launch|init|kill|write-logs|show-logs <argument>")
 	}
 	switch command, argument := os.Args[1], os.Args[2]; command {
 	case "forward":
@@ -54,10 +53,6 @@ func main() {
 		}
 		if err != nil {
 			fatal("kill %s: %v", argument, err)
-		}
-	case "disk":
-		if err := disk(os.Args[2:]); err != nil {
-			fatal("%v", err)
 		}
 	case "write-logs":
 		if err := writeLogs(argument, os.Stdin); err != nil {

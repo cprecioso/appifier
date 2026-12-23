@@ -111,6 +111,15 @@ def closes(app, words, timeout=60):
     app.wait_until_gone()
 
 
+def check_sealed(options, library):
+    if options.encrypted:
+        with open(os.path.join(library, "data.asif"), "rb") as file:
+            check(file.read(8) == b"encrcdsa", "it is still encrypted")
+        # Other apps can have disks of their own, so this only looks for those in the folder of this check.
+        folder = os.path.basename(os.path.dirname(library))
+        check(subprocess.run(["pgrep", "-f", f"appifier-disk attach .*{folder}"], capture_output=True).returncode == 1, "and no disk was left attached")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app")
@@ -264,6 +273,7 @@ def main():
         shutil.rmtree(library)
         closes(app, ["another disk", "Seven (recovered)"])
         library = place.path("Seven (recovered)" + extension)
+        check_sealed(options, library)
         launch(library).wait_until_running()
         check(rows(app)[-1] == "after the copy", "the recovered library has what was added after the copy was made")
 
@@ -275,6 +285,7 @@ def main():
         os.kill(app.pid, 15)
         closes(app, ["was deleted", "(recovered) (recovered)"])
         library = place.path("Seven (recovered) (recovered)" + extension)
+        check_sealed(options, library)
         launch(library)
         if options.encrypted:
             check(app.answer_password(SECOND) is None, "it still opens with its password")

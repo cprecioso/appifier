@@ -13,7 +13,7 @@ import Testing
         var configuration = ManifestTests.configuration
         configuration.encryption = .optional
         try JSONEncoder().encode(ManifestTests.golden().composition).write(to: folder.appending(path: configuration.services))
-        for name in ["blank.asif", "empty.asif"] { try Data("disk".utf8).write(to: folder.appending(path: name)) }
+        try Data("disk".utf8).write(to: folder.appending(path: "blank.asif"))
         resources = try AppResources(app: ManifestTests.app, configuration: configuration, directory: folder)
     }
 
@@ -72,7 +72,7 @@ import Testing
     @Test func appsThatRequireEncryptionOnlyMakeEncryptedDocuments() async throws {
         let existing = try await create("a.lib"), new = folder.appending(path: "b.lib")
         let strict = try AppResources(app: ManifestTests.app, configuration: ManifestTests.configuration, directory: folder)
-        await #expect { try await LibraryPackage.create(at: new, resources: strict) } throws: { "\($0)".contains("needs a password") }
+        #expect { try LibraryPackage.create(at: new, resources: strict) } throws: { "\($0)".contains("needs a password") }
         #expect(!FileManager.default.fileExists(atPath: new.path(percentEncoded: false)))
         // Documents from before still open.
         #expect(try LibraryPackage.Lock(url: existing, manifest: strict.manifest) == nil)
@@ -81,7 +81,7 @@ import Testing
 
     @Test func refusesNewerFormats() async throws {
         let url = try await create("a.lib"), file = url.appending(path: "Info.json")
-        let text = try String(contentsOf: file, encoding: .utf8).replacing("\"format\" : 1", with: "\"format\" : 3")
+        let text = try String(contentsOf: file, encoding: .utf8).replacing("\"format\" : 1", with: "\"format\" : 4")
         try text.write(to: file, atomically: true, encoding: .utf8)
         #expect { try LibraryPackage.open(at: url, manifest: resources.manifest) } throws: { "\($0)".contains("newer version") }
     }

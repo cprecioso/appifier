@@ -9,7 +9,6 @@ Appifier turns the Docker Compose file of a self-hosted web app into a native Ma
 - A Mac with Apple silicon and macOS 26 or later
 - Xcode 26 or later, to build apps. Running them does not need it
 - Go 1.26 or later (`mise install` gets the right one)
-- Docker, in any variant, or Apple's `container` tool: only for the first build, to compile the Linux kernel
 
 ## Build an app
 
@@ -20,7 +19,7 @@ cd appifier
 open dist/Paperless.app
 ```
 
-The first build also compiles Appifier, and a Linux kernel and `mke2fs` from [pinned sources](linux) (160 MB), which takes a few minutes. Later ones take about 20 seconds, also for other apps. The app downloads its images when it is first opened (1.1 GB for Paperless).
+The first build also compiles Appifier, and downloads the Linux kernel of [Kata Containers](https://github.com/kata-containers/kata-containers) (290 MB), which takes a few minutes. Later ones take about 20 seconds, also for other apps. The app downloads its images when it is first opened (1.1 GB for Paperless).
 
 For another app, write a config file next to its compose file:
 
@@ -71,19 +70,21 @@ With `true`, as in the Paperless example, every new document is encrypted and ne
 Encryption covers everything in the document: files, databases, generated secrets, logs and logins. The key is random. It is kept in the Keychain of this Mac, so that opening asks nothing, and in the document, protected by the password. On another Mac, the app asks for the password once.
 
 - **Without both the password and the Keychain entry, the data is lost.** File > Change Password… sets a new password as long as this Mac has the key. Older copies keep the old one.
+- It protects a closed document. While one is open, other programs that you run can read its decrypted contents, see [Known limits](#known-limits).
 - It protects against reading, not against tampering: changes to the encrypted disk are not noticed. Anyone can see how much is stored.
 - Files you download from the page are normal files, outside the document.
 - Cookies and local storage of the page are kept in the document. IndexedDB, the web cache and logins that end with the session are gone when it closes.
 - Without a signing identity, macOS takes every new build for a different app. It then asks to allow access to the Keychain, or the app asks for the password again. To avoid that, always build with the same identity, such as the one that Xcode makes for you: `./appifier build --sign "Apple Development" <config>`.
 
-To get at the data without the app, open `Key.age` in the document with [age](https://age-encryption.org) and the password. [disk.go](cmd/appifier-guest/disk.go) says how the disk is encrypted.
+The data is in an encrypted disk image of Apple's, `data.asif`. To get at it without the app, open `Key.age` in the document with [age](https://age-encryption.org) and the password. [LibraryKey.swift](runtime/Sources/AppifierCore/LibraryKey.swift) says how the password of the disk image is made from that key, and `diskutil image attach` opens it. The file system inside is ext4.
 
 ## Sharing an app
 
-Apps contain the Linux kernel and `mke2fs`, which are under the GPL. Whoever gives an app to others must also offer them the source of both: [linux](linux) has the exact versions, configuration and build script.
+Apps contain the Linux kernel, which is under the GPL. Whoever gives an app to others must also offer them its source. The kernel is the one in [Kata Containers 3.17.0](https://github.com/kata-containers/kata-containers/releases/tag/3.17.0), which has its [version, configuration and patches](https://github.com/kata-containers/kata-containers/tree/3.17.0/tools/packaging/kernel).
 
 ## Known limits
 
+- While an encrypted document is open, other programs that run as the same user can read its decrypted contents. After a crash that also stops the helper processes of the app, this stays so until the app is opened again or the Mac restarts.
 - Apps are made for the Mac that builds them. They are not notarized, so other Macs block a downloaded one until the user allows it, also with `--sign`.
 - All services share one network, so two of them cannot use the same port. Conflicts that neither the compose file nor the image declares are not detected.
 - Not supported: building images, Intel-only images, mounts from outside the compose folder, existing configuration files as mounts, compose `configs` and `secrets`, extra capabilities, devices, host networking, the Docker socket.

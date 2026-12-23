@@ -8,7 +8,7 @@ import Synchronization
 ///     data.asif   disk image with one directory per volume
 ///     lock        held while the document is open
 ///
-/// An encrypted document has format 2. Its secrets are sealed, its disk is
+/// An encrypted document has format 3. Its secrets are sealed, its disk is
 /// encrypted, and it has two more files:
 ///
 ///     Key.age     its key, protected by the password
@@ -19,7 +19,7 @@ import Synchronization
 package final class LibraryPackage: Sendable {
     package struct Info: Codable, Sendable {
         static let plainFormat = 1
-        static let encryptedFormat = 2
+        static let encryptedFormat = 3
 
         var format: Int
         /// The app that made the document. Other apps cannot make sense of it.
@@ -109,20 +109,12 @@ package final class LibraryPackage: Sendable {
 
     // MARK: Create
 
-    /// What it takes to make an encrypted document.
-    package struct Encryption: Sendable {
-        let password: String
-        let guestSystem: URL
-        /// For temporary files, which hold nothing secret.
-        let scratch: URL
-    }
-
     /// Makes a new document. It appears at `url` in one step, complete. Returns
     /// its key if it is encrypted, and whether this Mac could save that.
     @discardableResult
-    package static func create(at url: URL, resources: AppResources, encryption: Encryption? = nil) async throws -> (key: LibraryKey?, isRemembered: Bool) {
+    package static func create(at url: URL, resources: AppResources, password: String? = nil) throws -> (key: LibraryKey?, isRemembered: Bool) {
         // Whatever went wrong before this: never without a password then.
-        guard encryption != nil || resources.manifest.configuration.encryption != .always else {
+        guard password != nil || resources.manifest.configuration.encryption != .always else {
             throw UserFacingError("“\(url.lastPathComponent)” needs a password.", detail: "\(resources.manifest.app.name) encrypts every new library.")
         }
         try checkLocation(url.deletingLastPathComponent())
@@ -137,23 +129,26 @@ package final class LibraryPackage: Sendable {
         do {
             let manifest = resources.manifest
             let info = Info(
-                format: encryption == nil ? Info.plainFormat : Info.encryptedFormat,
+                format: password == nil ? Info.plainFormat : Info.encryptedFormat,
                 app: manifest.app.identifier,
                 id: UUID(),
                 created: .now,
                 secrets: Dictionary(uniqueKeysWithValues: manifest.composition.secrets.map { ($0, randomSecret()) }),
                 images: [:]
             )
-            let key = encryption.map { _ in LibraryKey() }, keyID = encryption.map { _ in UUID() }
+            let key = password.map { _ in LibraryKey() }, keyID = password.map { _ in UUID() }
             let folder = try OpenFolder(at: staged)
             try write(info, key: key, keyID: keyID, in: folder)
             let disk = staged.appending(path: "data.asif")
-            try files.copyItem(at: encryption == nil ? resources.blankDisk : resources.emptyDisk, to: disk)
+            if let key {
+                try AttachedDisk.create(at: disk, from: resources.blankDisk, key: key.diskKey)
+            } else {
+                try files.copyItem(at: resources.blankDisk, to: disk)
+            }
             try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: disk.path(percentEncoded: false))
             var isRemembered = false
-            if let encryption, let key, let keyID {
-                _ = try writeKeyFile(key, password: encryption.password, in: folder)
-                try await EncryptedDisk.format(disk, key: key.diskKey, resources: resources, guestSystem: encryption.guestSystem, scratch: encryption.scratch)
+            if let password, let key, let keyID {
+                _ = try writeKeyFile(key, password: password, in: folder)
                 let keychain = KeychainEntry(app: manifest.app.identifier, keyID: keyID)
                 entry = keychain
                 isRemembered = keychain.save(key, label: "Library “\(displayName(url))”")
@@ -223,6 +218,9 @@ package final class LibraryPackage: Sendable {
         }
         guard header.format <= Info.encryptedFormat else {
             throw UserFacingError("“\(name)” was made by a newer version of \(manifest.app.name).", detail: "Update the app to open it.")
+        }
+        guard header.format != 2 else {
+            throw UserFacingError("“\(name)” was made by an earlier version of \(manifest.app.name).", detail: "This version cannot open its encryption. Create a new library.")
         }
         guard header.app == manifest.app.identifier else {
             throw UserFacingError("“\(name)” belongs to a different app.", detail: "It was made by \(header.app).")

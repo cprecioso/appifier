@@ -43,11 +43,11 @@ func writeProject(ctx context.Context, support Support, cfg *config.Config, m *m
 	if err := os.WriteFile(filepath.Join(app, servicesName), services, 0o644); err != nil {
 		return "", err
 	}
-	if err := run(ctx, support.tool("AppifierMakeDisk"), filepath.Join(app, "blank.asif"), filepath.Join(app, "empty.asif"), strconv.Itoa(cfg.DiskGiB)); err != nil {
+	if err := run(ctx, support.tool("AppifierMakeDisk"), filepath.Join(app, "blank.asif"), strconv.Itoa(cfg.DiskGiB)); err != nil {
 		return "", err
 	}
 	// The same for every app. Xcode copies what the links lead to.
-	for _, name := range []string{"appifier-guest", "mke2fs", "vmlinux"} {
+	for _, name := range []string{"appifier-guest", "vmlinux"} {
 		if err := os.Symlink("../../../support/"+name, filepath.Join(app, name)); err != nil {
 			return "", err
 		}

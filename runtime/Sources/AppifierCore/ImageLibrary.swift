@@ -59,17 +59,6 @@ package actor ImageLibrary {
         return Prepared(guestSystem: guestSystem, images: images, snapshots: snapshots)
     }
 
-    /// Only the framework's guest system, which is enough to format a disk.
-    func prepareGuestSystem(_ manifest: Manifest, progress: @escaping @Sendable (Progress) -> Void) async throws -> URL {
-        let lock = try await FileLock.acquire(at: directory.appending(path: "prepare.lock"))
-        defer { withExtendedLifetime(lock) {} }
-        let guestSystem = guestSystem(manifest)
-        if !FileManager.default.fileExists(atPath: guestSystem.path(percentEncoded: false)) {
-            try await fetch([Self.guestImage(manifest)], manifest, progress: progress)
-        }
-        return guestSystem
-    }
-
     private static func guestImage(_ manifest: Manifest) -> Manifest.Image { .init(reference: manifest.composition.initImage, source: "system files") }
     private func guestSystem(_ manifest: Manifest) -> URL { directory.appending(path: "system-\(manifest.composition.initImage.suffix(16)).ext4") }
 

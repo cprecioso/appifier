@@ -94,3 +94,8 @@ func showLogs(directory string) error {
 	}
 	return nil
 }
+
+// isPlainName keeps names from the Mac from becoming paths.
+func isPlainName(name string) bool {
+	return name != "" && !strings.HasPrefix(name, ".") && !strings.Contains(name, "/")
+}
