@@ -7,6 +7,7 @@ Appifier turns the Docker Compose file of a self-hosted web app into a native Ma
 - A Mac with Apple silicon and macOS 26 or later
 - Xcode 26 or later
 - Go 1.26 or later (`mise install` gets the right one)
+- Docker, in any variant, or Apple's `container` tool: only for the first build, to compile the Linux kernel
 
 ## Build an app
 
@@ -15,7 +16,7 @@ Appifier turns the Docker Compose file of a self-hosted web app into a native Ma
 open dist/Paperless.app
 ```
 
-The first build also compiles Appifier and downloads a Linux kernel (290 MB). The app downloads its images when it is first opened (1.1 GB for Paperless).
+The first build also compiles Appifier, and a Linux kernel and `mke2fs` from [pinned sources](linux) (160 MB), which takes a few minutes. The app downloads its images when it is first opened (1.1 GB for Paperless).
 
 For another app, write a config file next to its compose file:
 
@@ -37,14 +38,40 @@ The Paperless example opens without a login, because only the app can reach the 
 | `icon` | the app's logo | an image file, such as `logo.svg` |
 | `disk_sync` | `full` | `fsync` is faster, but a power cut can lose recent changes |
 | `disk_gib` | `256` | the most a document can hold; cannot be changed later |
+| `libraryFile: encrypted` | `false` | see [Encryption](#encryption) |
 | `memory_mib` | `2048` | memory of the virtual machine |
 | `listens` | from the image | corrects the ports of a service, such as `{worker: []}` |
 
 The icon is the app's logo on a white plate. Appifier looks for the logo in the image that serves the web page, by file name (`icon.svg`, `apple-touch-icon.png` and so on), so it asks nobody but the registry that the image comes from. Without a usable logo, the icon shows the first letter of the name. macOS makes the icon of documents from the one of the app.
 
+## Encryption
+
+```yaml
+libraryFile:
+  extension: paperlesslib       # these two are optional
+  type_name: Paperless Library
+  encrypted: optional
+```
+
+With `optional`, the dialog for a new document offers encryption. With `true`, every document is encrypted, and the app refuses others. The default is `false`. Existing documents cannot be converted.
+
+Encryption covers everything in the document: files, databases, generated secrets, logs and logins. The key is random. It is kept in the Keychain of this Mac, so that opening asks nothing, and in the document, protected by the password. On another Mac, the app asks for the password once.
+
+- **Without both the password and the Keychain entry, the data is lost.** File > Change Password… sets a new password as long as this Mac has the key. Older copies keep the old one.
+- It protects against reading, not against tampering: changes to the encrypted disk are not noticed. Anyone can see how much is stored.
+- Files you download from the page are normal files, outside the document.
+- Cookies and local storage of the page are kept in the document. IndexedDB, the web cache and logins that end with the session are gone when it closes.
+- Without a signing identity, macOS takes every new build for a different app. It then asks to allow access to the Keychain, or the app asks for the password again. `./appifier build --sign <identity>` avoids that.
+
+To get at the data without the app, open `Key.age` in the document with [age](https://age-encryption.org) and the password. [disk.go](cmd/appifier-guest/disk.go) says how the disk is encrypted.
+
+## Sharing an app
+
+Apps contain the Linux kernel and `mke2fs`, which are under the GPL. Whoever gives an app to others must also offer them the source of both: [linux](linux) has the exact versions, configuration and build script.
+
 ## Known limits
 
-- Apps are signed for this Mac only. There is no Developer ID signature or notarization.
+- Apps are signed for this Mac only, unless you use `--sign`. They are not notarized.
 - All services share one network, so two of them cannot use the same port. Conflicts that neither the compose file nor the image declares are not detected.
 - Not supported: building images, Intel-only images, mounts from outside the compose folder, existing configuration files as mounts, compose `configs` and `secrets`, extra capabilities, devices, host networking, the Docker socket.
 - Folders such as `./consume` live inside the document and cannot be opened from Finder.
@@ -60,10 +87,11 @@ make test
 
 ./appifier build --automation --output build/check checks/fixture/appifier.yaml
 checks/crash_safety.py "build/check/Appifier Check.app"   # crash safety and ports
+checks/encryption.py "build/check/Appifier Check.app"     # encrypted documents; needs the age tool
 checks/network.py "build/check/Appifier Check.app"        # the firewall, being offline, several apps at once
 
 ./appifier build --automation --output build/check examples/paperless/appifier.yaml
-checks/paperless.py "build/check/Paperless Check.app"     # the whole app, end to end
+checks/paperless.py "build/check/Paperless Check.app"     # the whole app, end to end; also with --encrypted
 
 ./appifier build --automation --output build/check examples/immich/appifier.yaml
 checks/examples.py immich "build/check/Immich Check.app"  # also for karakeep and memos
