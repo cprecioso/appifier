@@ -1,5 +1,5 @@
 # compose.yaml is the official file, unchanged, from
-# https://github.com/usememos/memos/tree/v26.11.3
+# https://github.com/usememos/memos/blob/v0.31.0/scripts/compose.yaml
 name: Memos
 compose:
   - compose.yaml

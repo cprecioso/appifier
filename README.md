@@ -2,6 +2,8 @@
 
 Appifier turns the Docker Compose file of a self-hosted web app into a native Mac app. The app runs the services in a small Linux virtual machine (Apple's [Containerization](https://github.com/apple/containerization) framework), shows the web page in its own window, and keeps all data in a document that Finder shows as one file.
 
+**This is an early experiment.** Nobody has used it for long, it has only been tested on one Mac, and documents made today may not open in later versions. Keep another copy of anything you cannot lose. It is not affiliated with the projects in [examples](examples).
+
 ## Requirements
 
 - A Mac with Apple silicon and macOS 26 or later
@@ -12,6 +14,8 @@ Appifier turns the Docker Compose file of a self-hosted web app into a native Ma
 ## Build an app
 
 ```sh
+git clone https://github.com/cprecioso/appifier.git
+cd appifier
 ./appifier build examples/paperless/appifier.yaml
 open dist/Paperless.app
 ```
@@ -100,3 +104,7 @@ checks/examples.py immich "build/check/Immich Check.app"  # also for karakeep an
 ```
 
 `--automation` makes a separate test app that scripts can control. It shares nothing with the real one. Do not use it for real data.
+
+## License
+
+[MIT](LICENSE). Third-party files, such as the official compose examples, keep their own licenses: see [THIRD-PARTY.md](THIRD-PARTY.md).
