@@ -81,7 +81,7 @@ func run(ctx context.Context, arguments []string) error {
 	if err != nil {
 		return err
 	}
-	describe(result)
+	describe(cfg, result)
 	if command == "check" {
 		fmt.Println("Supported.")
 		return nil
@@ -92,7 +92,6 @@ func run(ctx context.Context, arguments []string) error {
 		return err
 	}
 	result.Manifest.InitImage = initImage.Pinned
-	result.Manifest.Automation = *automation
 	logos, source := findLogos(ctx, cfg, result.Manifest, *support)
 	app, err := bundle.Create(ctx, bundle.Support(*support), cfg, result.Manifest, *output, bundle.Options{Logos: logos, Identity: *identity})
 	if err != nil {
@@ -122,14 +121,14 @@ func findLogos(ctx context.Context, cfg *config.Config, m *manifest.Manifest, su
 	return logos, service.Image.Source
 }
 
-func describe(result *translate.Result) {
+func describe(cfg *config.Config, result *translate.Result) {
 	m := result.Manifest
 	for _, service := range m.Services {
 		fmt.Printf("  %-12s %s\n", service.Name, service.Image.Source)
 	}
 	fmt.Printf("  shows %s port %d; %d MiB of memory; %s disk sync\n",
-		m.Frontend.Service, m.Frontend.Port, m.VM.MemoryMiB, m.DiskSync)
-	fmt.Printf("  encrypts new documents: %s\n", m.Encryption)
+		m.Frontend.Service, m.Frontend.Port, cfg.MemoryMiB, cfg.DiskSync)
+	fmt.Printf("  encrypts new documents: %s\n", cfg.LibraryFile.Encrypted)
 	fmt.Printf("  downloads %d MB on first launch\n", result.DownloadBytes/1_000_000)
 	for _, note := range result.Notes {
 		fmt.Println("  note:", note)

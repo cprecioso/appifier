@@ -10,6 +10,7 @@ Everything runs in temporary libraries. Their Keychain entries are removed again
 import argparse
 import hashlib
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -18,7 +19,9 @@ import time
 import leaks
 from appdriver import App, AppError
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIRST, SECOND = "correct horse battery", "another fine password"
+WORD = "Zanzibar" + secrets.token_hex(4)  # Other apps have names of cities in their files too.
 
 # What the page stores in the browser, and a cookie that only the server can read.
 STORE = """
@@ -72,17 +75,11 @@ def read_dialog(app, how):
     return " ".join(word["text"] for word in app.read(window))
 
 
-def variant(app, folder, sign, change):
-    """Another build of the app, with some text in its manifest replaced."""
-    copy = os.path.join(folder, "variant", os.path.basename(app.bundle))
-    shutil.copytree(app.bundle, copy)
-    path = os.path.join(copy, "Contents/Resources/manifest.json")
-    with open(path) as file:
-        before = file.read()
-    with open(path, "w") as file:
-        file.write(before.replace(*change) + "\n")
-    subprocess.run(["codesign", "--force", "--sign", sign, "--preserve-metadata=entitlements,flags", copy], check=True, capture_output=True)
-    return copy
+def strict_build(folder, sign):
+    """The same app, but built to encrypt every new library."""
+    subprocess.run([os.path.join(ROOT, "appifier"), "build", "--automation", "--output", folder, "--sign", sign,
+                    os.path.join(ROOT, "checks/fixture/encrypted.yaml")], check=True, stdout=subprocess.DEVNULL)
+    return os.path.join(folder, "Appifier Check.app")
 
 
 def create(app, library, **fields):
@@ -136,23 +133,23 @@ def main():
         check(leaks.has_keychain_entry(entries[-1]), "the Keychain has its key")
 
         # Two libraries at once.
-        write(app, "Zanzibar", 1)
-        check("Zanzibar" in words(app, 1) and "Zanzibar" not in words(app), "both libraries are open at once, each with its own data")
-        query(app, FUNCTIONS % "Zanzibar", 1)
-        app.wait_for(lambda: app.javascript(STORE % {"word": "Zanzibar"}, 1) in (200, 204), "the cookie function", 20)
+        write(app, WORD, 1)
+        check(WORD in words(app, 1) and WORD not in words(app), "both libraries are open at once, each with its own data")
+        query(app, FUNCTIONS % WORD, 1)
+        app.wait_for(lambda: app.javascript(STORE % {"word": WORD}, 1) in (200, 204), "the cookie function", 20)
 
         # What can be read from outside.
         password = app.send("run", service="db", arguments=["printenv", "POSTGRES_PASSWORD"], document=1)["output"]
         plain_password = app.send("run", service="db", arguments=["printenv", "POSTGRES_PASSWORD"])["output"]
-        query(app, "do $$ begin raise warning 'log about Zanzibar'; end $$", 1)
-        app.send("run", service="db", arguments=["sh", "-c", "echo 'scratch about Zanzibar' > /root/x; sync"], document=1)
+        query(app, f"do $$ begin raise warning 'log about {WORD}'; end $$", 1)
+        app.send("run", service="db", arguments=["sh", "-c", f"echo 'scratch about {WORD}' > /root/x; sync"], document=1)
         app.send("run", service="db", arguments=["sh", "-c", "echo 'scratch about Plainville' > /root/x; sync"])
         app.send("show-logs", document=1)
-        app.wait_for(lambda: "log about Zanzibar" in app.send("shown-logs", document=1), "the logs", 20)
+        app.wait_for(lambda: f"log about {WORD}" in app.send("shown-logs", document=1), "the logs", 20)
         check(True, "the app shows the logs of the encrypted library")
         key = leaks.library_key(secret, FIRST, options.age)
         check(len(key) == 32, "the age tool opens Key.age with the password")
-        needles = {"text": b"Zanzibar", "database password": password.encode(), "password": FIRST.encode()}
+        needles = {"text": WORD.encode(), "database password": password.encode(), "password": FIRST.encode()}
         needles |= leaks.spellings("library key", key) | leaks.spellings("disk key", leaks.disk_key(key))
         controls = {"text": b"text about Plainville", "scratch": b"scratch about Plainville", "database password": plain_password.encode()}
 
@@ -173,10 +170,10 @@ def main():
         # Opening again.
         app = App(options.app).launch(secret)
         app.wait_until_running()
-        check(app.send("dialog") is None and "Zanzibar" in words(app), "it opens again without a question")
+        check(not app.state()["dialog"] and WORD in words(app), "it opens again without a question")
         stored = app.wait_for(lambda: app.javascript(STORED), "the page", 20)
         check(
-            stored == {"cookie": "plain=Zanzibar-cookie", "storage": "Zanzibar-storage", "hidden": "Zanzibar-hidden"},
+            stored == {"cookie": f"plain={WORD}-cookie", "storage": f"{WORD}-storage", "hidden": f"{WORD}-hidden"},
             "cookies and local storage are still there, except for the cookie of the session",
         )
 
@@ -199,16 +196,17 @@ def main():
         screenshot("wrong-password")
         check(app.answer_password(SECOND) is None, "the new one is accepted")
         app.wait_until_running()
-        check("Zanzibar" in words(app), "the copy has the data")
+        check(WORD in words(app), "the copy has the data")
         check(leaks.has_keychain_entry(entries[-1]), "and this Mac knows the key again")
         app.quit()
 
         # Changing your mind.
         leaks.forget(entries[-1])
         app = App(options.app).launch(copy)
-        app.wait_for(lambda: app.send("dialog"), "the password dialog", 20)
-        app.send("answer-dialog")
-        app.wait_for(lambda: app.send("dialog") is None and app.state()["windows"], "the welcome window", 10)
+        app.wait_for(lambda: app.state().get("dialog"), "the question for the password", 20)
+        time.sleep(0.7)
+        app.send("type", text="\x1b")
+        app.wait_for(lambda: app.state()["state"] == "none" and "Welcome to" in app.text(), "the welcome window", 10)
         check(app.is_alive() and not os.path.exists(app.socket_path + ".alert"), "after Cancel, the app shows its welcome window and no error")
         app.quit()
 
@@ -218,12 +216,13 @@ def main():
         app = App(options.app).launch(copy)
         problem = app.answer_password(SECOND)
         check("key file is damaged" in problem, "a damaged key file: " + problem)
-        app.send("answer-dialog")
         app.quit()
         app = App(options.app).launch(secret)
         check(app.answer_password(SECOND) is None, "the original still opens")
         app.wait_until_running()
-        app.quit()
+        app.send("change-password")
+        app.wait_for(lambda: app.state()["dialog"], "the question for a new password", 20)
+        check(app.quit() < 20, "the app stops cleanly while it asks for a password")
         app = App(options.app).launch(copy)
         check(app.answer_password(FIRST) is None, "with the Keychain entry, a library with a damaged key file opens and asks for a new password")
         check(leaks.library_key(copy, FIRST, options.age) == key, "which repairs the key file")
@@ -241,12 +240,12 @@ def main():
 
         # A new build of the app.
         # This one encrypts every new library.
-        strict = variant(app, folder, options.sign, ('"encryption": "optional"', '"encryption": "always"'))
+        strict = strict_build(os.path.join(folder, "strict"), options.sign)
         app = App(strict).launch(secret)
         if options.sign == "-":
             check(app.answer_password(SECOND) is None, "when macOS keeps the key from a rebuilt app, the password still works")
         app.wait_until_running()
-        check(app.send("dialog") is None and "Zanzibar" in words(app), "the rebuilt app opens the library" + (" without a question" if options.sign != "-" else ""))
+        check(not app.state()["dialog"] and WORD in words(app), "the rebuilt app opens the library" + (" without a question" if options.sign != "-" else ""))
         app.quit()
 
         # With `encrypted: true`.

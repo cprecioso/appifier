@@ -10,14 +10,14 @@ import WebKit
 /// programs on the Mac can connect to it, but get nothing without the random
 /// password, which only ever exists in this process. With it, they would still
 /// only reach this one page: every other destination is refused.
-public final class LoopbackProxy: FrontendTransport {
+package final class LoopbackProxy: FrontendTransport {
     private typealias Connection = NIOAsyncChannel<ByteBuffer, ByteBuffer>
 
     private static let user = "appifier"
     private static let handshakeTimeout = TimeAmount.seconds(10)
 
-    public let url: URL
-    public let port: Int
+    package let url: URL
+    package let port: Int
     let password: String
     private let server: Task<Void, Never>
 
@@ -29,7 +29,7 @@ public final class LoopbackProxy: FrontendTransport {
     }
 
     /// `host` has to end in .localhost: WebKit treats that as a secure context.
-    public static func start(host: String, dial: @escaping FrontendDialer) async throws -> LoopbackProxy {
+    package static func start(host: String, dial: @escaping FrontendDialer) async throws -> LoopbackProxy {
         let password = LibraryPackage.randomSecret()
         let listener = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
@@ -56,7 +56,7 @@ public final class LoopbackProxy: FrontendTransport {
         return LoopbackProxy(url: url, port: port, password: password, server: server)
     }
 
-    @MainActor public func configure(_ store: WKWebsiteDataStore) {
+    @MainActor package func configure(_ store: WKWebsiteDataStore) {
         guard let port = NWEndpoint.Port(rawValue: UInt16(port)) else { return }
         var proxy = ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: port))
         proxy.applyCredential(username: Self.user, password: password)
@@ -64,7 +64,7 @@ public final class LoopbackProxy: FrontendTransport {
         store.proxyConfigurations = [proxy]
     }
 
-    public func stop() async {
+    package func stop() async {
         server.cancel()
         await server.value
     }

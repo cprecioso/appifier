@@ -194,7 +194,7 @@ def main():
 
         services = [name for name, status in app.state()["services"].items() if status["phase"].startswith("running")]
         restarts = {name: app.state()["services"][name]["restarts"] for name in services}
-        policies = {service["name"]: service["restart"]["policy"] for service in app.manifest()["services"]}
+        policies = {service["name"]: service["restart"]["policy"] for service in app.services()}
         for name in services:
             if policies[name] == "no":
                 step(f"note: {name} has no restart policy, so it is not crashed")

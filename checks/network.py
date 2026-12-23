@@ -128,7 +128,8 @@ def check_several(options, library, folder):
             other.send("create", path=os.path.join(folder, "Other." + other.document_extension()))
             other.wait_until_running(600)
             check(page_works(app, 0) and page_works(app, 1), "another app is open at the same time, and all pages work")
-            others += [f"{host} {other.frontend_port()}" for host in addresses(other, service=other.frontend_service())]
+            service, port = other.state()["frontend"]
+            others += [f"{host} {port}" for host in addresses(other, service=service)]
         for target in others:
             answer = shell(app, f"timeout 4 bash -c 'exec 3<>/dev/tcp/{target.replace(' ', '/')}' 2>/dev/null; echo $?").strip()
             check(answer != "0", f"the services of the first cannot connect to {target}")

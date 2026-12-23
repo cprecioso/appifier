@@ -1,0 +1,49 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 77;
+	objects = {
+		PROJECT = {
+			isa = PBXProject;
+			attributes = {LastUpgradeCheck = 2700; };
+			buildConfigurationList = PROJECT_CONFIGURATIONS;
+			mainGroup = GROUP;
+			packageReferences = (PACKAGE);
+			productRefGroup = PRODUCTS;
+			targets = (TARGET);
+		};
+		PROJECT_CONFIGURATIONS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG, PROJECT_RELEASE); defaultConfigurationName = Release; };
+		PROJECT_DEBUG = {isa = XCBuildConfiguration; baseConfigurationReference = SETTINGS; buildSettings = {}; name = Debug; };
+		PROJECT_RELEASE = {isa = XCBuildConfiguration; baseConfigurationReference = SETTINGS; buildSettings = {}; name = Release; };
+
+		TARGET = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = TARGET_CONFIGURATIONS;
+			buildPhases = (SOURCES, FRAMEWORKS, RESOURCES);
+			fileSystemSynchronizedGroups = (APP);
+			name = {{printf "%q" .Name}};
+			packageProductDependencies = (RUNTIME);
+			productReference = PRODUCT;
+			productType = "com.apple.product-type.application";
+		};
+		TARGET_CONFIGURATIONS = {isa = XCConfigurationList; buildConfigurations = (TARGET_DEBUG, TARGET_RELEASE); defaultConfigurationName = Release; };
+		TARGET_DEBUG = {isa = XCBuildConfiguration; buildSettings = {}; name = Debug; };
+		TARGET_RELEASE = {isa = XCBuildConfiguration; buildSettings = {}; name = Release; };
+		SOURCES = {isa = PBXSourcesBuildPhase; };
+		FRAMEWORKS = {isa = PBXFrameworksBuildPhase; files = (RUNTIME_IN_FRAMEWORKS); };
+		RESOURCES = {isa = PBXResourcesBuildPhase; };
+
+		PACKAGE = {isa = XCLocalSwiftPackageReference; relativePath = ../../../runtime; };
+		RUNTIME = {isa = XCSwiftPackageProductDependency; productName = AppifierRuntime; };
+		RUNTIME_IN_FRAMEWORKS = {isa = PBXBuildFile; productRef = RUNTIME; };
+
+		GROUP = {isa = PBXGroup; children = (APP, INFO, ENTITLEMENTS, SETTINGS, PRODUCTS); sourceTree = "<group>"; };
+		APP = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		INFO = {isa = PBXFileReference; path = Info.plist; sourceTree = "<group>"; };
+		ENTITLEMENTS = {isa = PBXFileReference; path = App.entitlements; sourceTree = "<group>"; };
+		SETTINGS = {isa = PBXFileReference; path = App.xcconfig; sourceTree = "<group>"; };
+		PRODUCTS = {isa = PBXGroup; children = (PRODUCT); name = Products; sourceTree = "<group>"; };
+		PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.application; path = {{printf "%q" (print .Name ".app")}}; sourceTree = BUILT_PRODUCTS_DIR; };
+	};
+	rootObject = PROJECT;
+}

@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"appifier/internal/manifest"
-
 	"go.yaml.in/yaml/v4"
 )
 
@@ -36,13 +34,18 @@ type Config struct {
 	// Secrets are variable names. Each document gets its own random value,
 	// which replaces that environment variable in every service that sets it and
 	// is available to the compose file as ${NAME}.
-	Secrets  []string `yaml:"secrets"`
-	DiskSync string   `yaml:"disk_sync"`
+	Secrets []string `yaml:"secrets"`
+	// DiskSync is how far a flush of a service reaches: "full", the default, to
+	// permanent storage; "fsync" to the drive, which may still hold it in its cache.
+	DiskSync string `yaml:"disk_sync"`
 	// DiskGiB is the most a document can hold. It takes no space until it is used,
 	// but cannot change later.
 	DiskGiB   int `yaml:"disk_gib"`
 	MemoryMiB int `yaml:"memory_mib"`
 	CPUs      int `yaml:"cpus"`
+
+	// Automation opens a control socket for automated tests. See UseTestIdentity.
+	Automation bool `yaml:"-"`
 
 	dir string
 }
@@ -58,21 +61,27 @@ type LibraryFile struct {
 }
 
 // Encrypted is true, false or "optional" in the file.
-type Encrypted manifest.Encryption
+type Encrypted string
+
+const (
+	EncryptedNever    Encrypted = "never"
+	EncryptedOptional Encrypted = "optional"
+	EncryptedAlways   Encrypted = "always"
+)
 
 func (e *Encrypted) UnmarshalYAML(node *yaml.Node) error {
 	var always bool
 	if node.Decode(&always) == nil {
-		*e = Encrypted(manifest.EncryptionNever)
+		*e = EncryptedNever
 		if always {
-			*e = Encrypted(manifest.EncryptionAlways)
+			*e = EncryptedAlways
 		}
 		return nil
 	}
 	if node.Kind != yaml.ScalarNode || node.Value != "optional" {
 		return fmt.Errorf(`line %d: encrypted must be true, false or "optional"`, node.Line)
 	}
-	*e = Encrypted(manifest.EncryptionOptional)
+	*e = EncryptedOptional
 	return nil
 }
 
@@ -131,8 +140,8 @@ func (c *Config) applyDefaults() {
 	setDefault(&c.Version, "1.0")
 	setDefault(&c.LibraryFile.Extension, compact+"lib")
 	setDefault(&c.LibraryFile.TypeName, c.Name+" Library")
-	setDefault(&c.LibraryFile.Encrypted, Encrypted(manifest.EncryptionNever))
-	setDefault(&c.DiskSync, string(manifest.DiskSyncFull))
+	setDefault(&c.LibraryFile.Encrypted, EncryptedNever)
+	setDefault(&c.DiskSync, "full")
 	setDefault(&c.DiskGiB, 256)
 	setDefault(&c.MemoryMiB, 2048)
 	setDefault(&c.CPUs, 4)
@@ -153,12 +162,16 @@ func (c *Config) validate() error {
 		}
 	}
 	check(c.Slug() != "", "name is required and needs at least one letter or digit")
-	check(!strings.ContainsAny(c.Name, "/:\n"), "name cannot contain a slash, a colon or a line break")
+	check(!strings.ContainsAny(c.Name, "/:$\n"), "name cannot contain a slash, a colon, a dollar sign or a line break")
+	// Xcode would read these as the start of a comment or of a variable.
+	for key, text := range map[string]string{"version": c.Version, "library_file.type_name": c.LibraryFile.TypeName} {
+		check(!strings.ContainsAny(text, "$\n") && !strings.Contains(text, "//"), "%s cannot contain a dollar sign, two slashes or a line break", key)
+	}
 	check(!strings.HasPrefix(c.Name, "."), "name cannot start with a dot")
 	check(len(c.Compose) > 0, "compose is required: the path of the compose file")
 	check(identifierPattern.MatchString(c.Identifier), "identifier %q is not a bundle identifier such as com.example.app", c.Identifier)
 	check(extensionPattern.MatchString(c.LibraryFile.Extension), "libraryFile.extension %q can only have lowercase letters and digits", c.LibraryFile.Extension)
-	check(c.DiskSync == string(manifest.DiskSyncFull) || c.DiskSync == string(manifest.DiskSyncFsync), "disk_sync must be full or fsync, not %q", c.DiskSync)
+	check(c.DiskSync == "full" || c.DiskSync == "fsync", "disk_sync must be full or fsync, not %q", c.DiskSync)
 	check(c.DiskGiB >= 1 && c.DiskGiB <= 4096, "disk_gib must be between 1 and 4096")
 	check(c.MemoryMiB >= 256, "memory_mib must be at least 256")
 	check(c.CPUs >= 1, "cpus must be at least 1")
@@ -178,9 +191,10 @@ func (c *Config) SetDiskSync(mode string) error {
 	return c.validate()
 }
 
-// UseTestIdentity makes the app a different one from the app that is built for
+// UseTestIdentity lets scripts control the app, and makes it a different one from the app that is built for
 // real use, so that tests share no images, logs, settings or document type with it.
 func (c *Config) UseTestIdentity() {
+	c.Automation = true
 	c.Name += " Check"
 	c.Identifier += ".check"
 	c.LibraryFile.Extension += "check"
@@ -192,8 +206,11 @@ func (c *Config) Slug() string {
 	return strings.Trim(notSlug.ReplaceAllString(strings.ToLower(c.Name), "-"), "-")
 }
 
-// URL is the address of the page inside the app. The runtime makes the same one.
-func (c *Config) URL() string { return "http://" + c.Slug() + ".localhost" }
+// URL is the address of the page inside the app.
+func (c *Config) URL() string { return "http://" + c.Host() }
+
+// Host is what the page is called inside the app.
+func (c *Config) Host() string { return c.Slug() + ".localhost" }
 
 // Dir is where the config file is. Compose paths are relative to it.
 func (c *Config) Dir() string { return c.dir }

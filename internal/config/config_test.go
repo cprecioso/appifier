@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"appifier/internal/manifest"
 )
 
 func load(t *testing.T, text string) (*Config, error) {
@@ -32,18 +30,18 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestEncrypted(t *testing.T) {
-	for text, want := range map[string]manifest.Encryption{
-		"":                                         manifest.EncryptionNever,
-		"libraryFile: {extension: x}\n":            manifest.EncryptionNever,
-		"libraryFile: {encrypted: false}\n":        manifest.EncryptionNever,
-		"libraryFile: {encrypted: true}\n":         manifest.EncryptionAlways,
-		"libraryFile: {encrypted: optional}\n":     manifest.EncryptionOptional,
-		"libraryFile: {encrypted: \"optional\"}\n": manifest.EncryptionOptional,
+	for text, want := range map[string]Encrypted{
+		"":                                         EncryptedNever,
+		"libraryFile: {extension: x}\n":            EncryptedNever,
+		"libraryFile: {encrypted: false}\n":        EncryptedNever,
+		"libraryFile: {encrypted: true}\n":         EncryptedAlways,
+		"libraryFile: {encrypted: optional}\n":     EncryptedOptional,
+		"libraryFile: {encrypted: \"optional\"}\n": EncryptedOptional,
 	} {
 		cfg, err := load(t, "name: Test\ncompose: compose.yaml\n"+text)
 		if err != nil {
 			t.Errorf("%q: %v", text, err)
-		} else if manifest.Encryption(cfg.LibraryFile.Encrypted) != want {
+		} else if cfg.LibraryFile.Encrypted != want {
 			t.Errorf("%q: got %q, want %q", text, cfg.LibraryFile.Encrypted, want)
 		}
 	}

@@ -1,23 +1,15 @@
-// Package manifest defines the file the builder embeds in a generated app.
+// Package manifest defines services.json, the file with everything the runtime has
+// to know about the services of an app.
 //
-// It is the only contract between the builder and the runtime. Everything a
-// compose file or an image says has been resolved by the time it gets here, so
-// the runtime needs no knowledge of either. The Swift side is
-// runtime/Sources/AppifierCore/Manifest.swift; testdata/manifest.golden.json is
-// checked by the tests of both.
+// All that a compose file or an image says has been resolved by the time it gets
+// here, so the runtime needs no knowledge of either. The Swift side is
+// Manifest.Composition in runtime/Sources/AppifierCore/Manifest.swift;
+// testdata/services.golden.json is checked by the tests of both.
 package manifest
 
-// SchemaVersion changes whenever an older runtime could misread the file.
-const SchemaVersion = 1
-
 type Manifest struct {
-	SchemaVersion int      `json:"schemaVersion"`
-	App           App      `json:"app"`
-	Frontend      Frontend `json:"frontend"`
-	VM            VM       `json:"vm"`
-	DiskSync      DiskSync `json:"diskSync"`
-	// Encryption says whether new documents are encrypted.
-	Encryption Encryption `json:"encryption"`
+	// Frontend is the service with the web page. The project of the app says it.
+	Frontend Frontend `json:"-"`
 	// InitImage is the framework's guest system, pinned by digest.
 	InitImage string `json:"initImage"`
 	// Secrets are generated once per document. Their values replace
@@ -25,49 +17,12 @@ type Manifest struct {
 	Secrets []string `json:"secrets"`
 	// Services are in start order.
 	Services []Service `json:"services"`
-	// Automation opens a control socket for automated tests. Never on by default.
-	Automation bool `json:"automation"`
-}
-
-type App struct {
-	Name              string `json:"name"`
-	Identifier        string `json:"identifier"`
-	Slug              string `json:"slug"`
-	DocumentExtension string `json:"documentExtension"`
-	DocumentTypeName  string `json:"documentTypeName"`
 }
 
 type Frontend struct {
-	Service string `json:"service"`
-	Port    int    `json:"port"`
+	Service string
+	Port    int
 }
-
-type VM struct {
-	CPUs      int `json:"cpus"`
-	MemoryMiB int `json:"memoryMiB"`
-}
-
-// DiskSync is how far a flush inside the virtual machine reaches on the Mac.
-type DiskSync string
-
-const (
-	// DiskSyncFull reaches the drive's permanent storage (F_FULLFSYNC).
-	DiskSyncFull DiskSync = "full"
-	// DiskSyncFsync reaches the drive, which may still hold it in its cache.
-	DiskSyncFsync DiskSync = "fsync"
-)
-
-// Encryption covers a whole document: files, databases and secrets.
-type Encryption string
-
-const (
-	EncryptionNever Encryption = "never"
-	// EncryptionOptional asks when a document is made.
-	EncryptionOptional Encryption = "optional"
-	// EncryptionAlways never makes a document without a password. Existing ones that
-	// are not encrypted still open.
-	EncryptionAlways Encryption = "always"
-)
 
 type Service struct {
 	Name  string `json:"name"`

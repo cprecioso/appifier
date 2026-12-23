@@ -4,7 +4,7 @@ import Security
 
 /// The key of one encrypted document. It never changes. Everything that is
 /// encrypted uses a key of its own that is derived from this one.
-public struct LibraryKey: Sendable {
+package struct LibraryKey: Sendable {
     private let key: SymmetricKey
 
     init() { key = SymmetricKey(size: .bits256) }

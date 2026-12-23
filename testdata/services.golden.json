@@ -1,22 +1,4 @@
 {
-  "schemaVersion": 1,
-  "app": {
-    "name": "Paperless",
-    "identifier": "local.appifier.paperless",
-    "slug": "paperless",
-    "documentExtension": "paperlesslib",
-    "documentTypeName": "Paperless Library"
-  },
-  "frontend": {
-    "service": "webserver",
-    "port": 8000
-  },
-  "vm": {
-    "cpus": 4,
-    "memoryMiB": 4096
-  },
-  "diskSync": "full",
-  "encryption": "always",
   "initImage": "",
   "secrets": [
     "PAPERLESS_SECRET_KEY",
@@ -189,6 +171,5 @@
       "tmpfs": [],
       "hostFiles": []
     }
-  ],
-  "automation": false
+  ]
 }

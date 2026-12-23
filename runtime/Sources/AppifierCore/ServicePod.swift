@@ -44,8 +44,8 @@ final class ServicePod: Sendable {
         resources: AppResources, images: ImageLibrary.Prepared, library: LibraryPackage, scratch: URL, logs directory: URL?
     ) async throws -> ServicePod {
         let manifest = resources.manifest
-        let services = manifest.services.map { $0.resolving(secrets: library.info.secrets) }
-        let memory = UInt64(manifest.vm.memoryMiB) << 20
+        let services = manifest.composition.services.map { $0.resolving(secrets: library.info.secrets) }
+        let memory = UInt64(manifest.configuration.virtualMachine.memoryMiB) << 20
         let internet = try InternetAccess()
         let libraryDisk = try library.disk(), disk = libraryDisk.path(percentEncoded: false)
 
@@ -55,7 +55,7 @@ final class ServicePod: Sendable {
             .init(name: toolsVolume, source: .diskImage(path: tools, readOnly: true), format: "ext4"),
             .init(name: dataVolume, source: .diskImage(path: libraryDisk), format: "ext4"),
         ]
-        var modes = [disk: manifest.diskSync.rawValue]
+        var modes = [disk: manifest.configuration.virtualMachine.diskSync.rawValue]
         var base: any VirtualMachineManager = manager(resources: resources, guestSystem: images.guestSystem)
         if let key = library.key {
             base = UnlockingVirtualMachineManager(base: base, disk: EncryptedDisk(key: key.diskKey))
@@ -79,7 +79,7 @@ final class ServicePod: Sendable {
 
         // The pod's name must differ from every service's: the framework keeps
         // the disks of both in one table.
-        let pod = try LinuxPod("appifier-pod", vmm: manager, vm: VMResources(cpus: manifest.vm.cpus, memoryInBytes: memory)) { pod in
+        let pod = try LinuxPod("appifier-pod", vmm: manager, vm: VMResources(cpus: manifest.configuration.virtualMachine.cpus, memoryInBytes: memory)) { pod in
             pod.interfaces = internet.interfaces
             pod.dns = internet.dns
             pod.volumes = podVolumes
@@ -93,7 +93,7 @@ final class ServicePod: Sendable {
         let result = ServicePod(pod: pod, services: services, logs: logs, libraryLogs: libraryLogs, internet: internet)
 
         try await pod.addContainer(bridge, rootfs: disposable(bridgeRoot)) { container in
-            container.process.arguments = ["/appifier-guest", "forward", "\(bridgePort)=127.0.0.1:\(manifest.frontend.port)"]
+            container.process.arguments = ["/appifier-guest", "forward", "\(bridgePort)=127.0.0.1:\(manifest.configuration.frontend.port)"]
             container.memoryInBytes = 64 << 20
             container.readonlyPaths = []  // The firewall changes network settings.
             if libraryLogs != nil { container.mounts.append(.sharedMount(name: dataVolume, destination: "/\(logsFolder)", subpath: logsFolder)) }
@@ -102,7 +102,7 @@ final class ServicePod: Sendable {
             guard let image = images.images[service.image.reference] else { continue }
             let root = scratch.appending(path: "\(service.name).ext4")
             _ = try await images.snapshots.clone(image, to: root)
-            try await result.add(service, root: root, memory: memory, cpus: manifest.vm.cpus)
+            try await result.add(service, root: root, memory: memory, cpus: manifest.configuration.virtualMachine.cpus)
         }
         try await pod.create()
         do {
@@ -147,7 +147,7 @@ final class ServicePod: Sendable {
     /// Always "install", except in tests. Those also prove that the firewall matters
     /// by running without it (nil), and block the way out as if the Mac was offline.
     private static func firewallMode(_ manifest: Manifest) -> String? {
-        let mode = manifest.automation ? ProcessInfo.processInfo.environment["APPIFIER_FIREWALL"] : nil
+        let mode = manifest.configuration.automation ? ProcessInfo.processInfo.environment["APPIFIER_FIREWALL"] : nil
         return mode == "off" ? nil : mode ?? "install"
     }
 
