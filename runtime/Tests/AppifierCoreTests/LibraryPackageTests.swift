@@ -32,6 +32,17 @@ import Testing
         #expect(secrets[0] != secrets[1])
     }
 
+    @Test func olderDocumentsGetNewSecrets() throws {
+        let url = try create("a.lib")
+        var newer = resources.manifest
+        newer.secrets.append("NEW_PASSWORD")
+        let before = try LibraryPackage.open(at: url, manifest: resources.manifest).info.secrets
+        let after = try LibraryPackage.open(at: url, manifest: newer).info.secrets
+        #expect(after["NEW_PASSWORD"]?.count == 64)
+        #expect(after.filter { $0.key != "NEW_PASSWORD" } == before)
+        #expect(try LibraryPackage.open(at: url, manifest: newer).info.secrets == after)
+    }
+
     @Test func opensOnlyOnceAtATime() throws {
         let url = try create("a.lib")
         do {

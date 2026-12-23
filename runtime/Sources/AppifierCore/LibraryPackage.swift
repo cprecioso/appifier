@@ -68,7 +68,7 @@ public final class LibraryPackage: Sendable {
     public static func open(at url: URL, manifest: Manifest) throws -> LibraryPackage {
         let name = url.deletingPathExtension().lastPathComponent
         try checkLocation(url)
-        let info: Info
+        var info: Info
         do {
             info = try JSONDecoder().decode(Info.self, from: Data(contentsOf: infoFile(in: url)))
         } catch {
@@ -82,6 +82,16 @@ public final class LibraryPackage: Sendable {
         }
         guard let lock = try FileLock(at: url.appending(path: "lock")) else {
             throw UserFacingError("“\(name)” is already open.", detail: "Another copy of \(manifest.app.name) is using it. Close it there first.")
+        }
+        // A newer build of the app can need secrets that older documents do not have.
+        let missing = manifest.secrets.filter { info.secrets[$0] == nil }
+        if !missing.isEmpty {
+            for name in missing { info.secrets[name] = randomSecret() }
+            do {
+                try write(info, in: url)
+            } catch {
+                throw UserFacingError("“\(name)” could not be updated for this version of \(manifest.app.name).", cause: error)
+            }
         }
         return LibraryPackage(url: url, info: info, lock: lock)
     }
