@@ -44,7 +44,7 @@ func run(ctx context.Context, arguments []string) error {
 	output := flags.String("output", "dist", "folder for the finished app")
 	support := flags.String("support", defaultSupport(), "folder with the prebuilt runtime")
 	diskSync := flags.String("disk-sync", "", "override disk_sync from the config: full or fsync")
-	identity := flags.String("sign", "-", "code signing identity, a name or hash from 'security find-identity -v -p codesigning'; \"-\" signs for this Mac only")
+	identity := flags.String("sign", "-", "code signing identity, such as \"Apple Development\", or a name or hash from 'security find-identity -v -p codesigning'; with \"-\" there is none, and the Keychain takes every build for a different app")
 	automation := flags.Bool("automation", false, "make a separate test app, named \"... Check\", that scripts can control; never use it for real data")
 	flags.Usage = func() {
 		fmt.Fprint(flags.Output(), usage)
