@@ -16,7 +16,7 @@ import tempfile
 import time
 
 import leaks
-from appdriver import App
+from appdriver import App, AppError
 
 FIRST, SECOND = "correct horse battery", "another fine password"
 
@@ -64,6 +64,27 @@ def digest(path):
         return hashlib.file_digest(file, "sha256").digest()
 
 
+def read_dialog(app, how):
+    """Opens the dialog for a new library like people do, and returns the words that are really in it."""
+    app.click("New ") if how == "click" else app.send("new-panel")
+    window = app.wait_for(lambda: app.send("panel-open"), "the save dialog", 20)
+    time.sleep(1)
+    return " ".join(word["text"] for word in app.read(window))
+
+
+def variant(app, folder, sign, change):
+    """Another build of the app, with some text in its manifest replaced."""
+    copy = os.path.join(folder, "variant", os.path.basename(app.bundle))
+    shutil.copytree(app.bundle, copy)
+    path = os.path.join(copy, "Contents/Resources/manifest.json")
+    with open(path) as file:
+        before = file.read()
+    with open(path, "w") as file:
+        file.write(before.replace(*change) + "\n")
+    subprocess.run(["codesign", "--force", "--sign", sign, "--preserve-metadata=entitlements,flags", copy], check=True, capture_output=True)
+    return copy
+
+
 def create(app, library, **fields):
     """Makes a library through the real dialog, and returns what the dialog said."""
     if not app.send("panel-open"):
@@ -94,6 +115,9 @@ def main():
     try:
         app.launch()
         # The dialog for a new library.
+        for how in ("click", "menu", "click"):
+            check("Encrypt this library with a password" in read_dialog(app, how), f"the dialog offers encryption on the screen, opened by {how}")
+            app.send("cancel-panel")
         check(create(app, plain) == "" and app.wait_until_running(300)["encrypted"] is False, "without the tick, the library is not encrypted")
         check(sorted(os.listdir(plain)) == ["Info.json", "data.asif", "lock"], "and it is made as before")
         write(app, "Plainville")
@@ -216,18 +240,39 @@ def main():
         check(digest(disk) == before, "and never formatted or changed")
 
         # A new build of the app.
-        rebuilt = os.path.join(folder, "rebuilt", os.path.basename(app.bundle))
-        shutil.copytree(app.bundle, rebuilt)
-        with open(os.path.join(rebuilt, "Contents/Resources/manifest.json"), "a") as file:
-            file.write("\n")
-        subprocess.run(["codesign", "--force", "--sign", options.sign, "--preserve-metadata=entitlements,flags", rebuilt], check=True, capture_output=True)
-        app = App(rebuilt).launch(secret)
+        # This one encrypts every new library.
+        strict = variant(app, folder, options.sign, ('"encryption": "optional"', '"encryption": "always"'))
+        app = App(strict).launch(secret)
         if options.sign == "-":
             check(app.answer_password(SECOND) is None, "when macOS keeps the key from a rebuilt app, the password still works")
         app.wait_until_running()
         check(app.send("dialog") is None and "Zanzibar" in words(app), "the rebuilt app opens the library" + (" without a question" if options.sign != "-" else ""))
         app.quit()
-        subprocess.run([LSREGISTER, "-u", rebuilt], capture_output=True)
+
+        # With `encrypted: true`.
+        app = App(strict).launch()
+        for how in ("click", "menu"):
+            text = read_dialog(app, how)
+            check("Password:" in text and "Repeat:" in text and "Encrypt this" not in text, f"with encrypted: true, the dialog always asks for a password, opened by {how}")
+            if how == "click":
+                app.send("cancel-panel")
+        for fields in ({}, {"password": "short"}, {"password": FIRST, "repeated": SECOND}):
+            problem = create(app, path("Strict"), **fields)
+            check(problem and app.send("panel-open"), "it stays open: " + problem)
+        try:
+            app.send("create", path=path("Strict"))
+            check(False, "it never makes a library without a password")
+        except AppError as error:
+            check("needs a password" in str(error) and not os.path.exists(path("Strict")), "it never makes a library without a password")
+        check(create(app, path("Strict"), password=FIRST) == "", "it accepts a good password")
+        app.wait_for(lambda: app.state()["state"] != "none", "the library", 60)
+        check(app.wait_until_running()["encrypted"], "the library is encrypted")
+        entries.append(leaks.keychain_entry(app, path("Strict")))
+        app.quit()
+        app = App(strict).launch(plain)
+        check(app.wait_until_running()["encrypted"] is False and "Plainville" in words(app), "a library without encryption from before still opens")
+        app.quit()
+        subprocess.run([LSREGISTER, "-u", strict], capture_output=True)
     finally:
         if app.pid and app.is_alive():
             app.quit()

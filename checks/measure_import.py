@@ -6,7 +6,7 @@ or with and without encryption.
     ./appifier build --automation --disk-sync fsync --output build/fsync examples/paperless/appifier.yaml
     checks/measure_import.py "build/full/Paperless Check.app" "build/fsync/Paperless Check.app"
 
-    checks/measure_import.py --encryption "build/full/Paperless Check.app"
+    checks/measure_import.py --encryption "build/full/Paperless Check.app"  # built from paperless-unencrypted.yaml
 
 Every measurement starts with a new library and imports the same documents: half
 pictures that need OCR, half text files. The two variants take turns.

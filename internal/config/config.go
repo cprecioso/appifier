@@ -53,7 +53,7 @@ type LibraryFile struct {
 	TypeName  string `yaml:"type_name"`
 	// Encrypted is true, false (the default) or "optional", which lets people
 	// choose for every new library. It covers everything in the library. Existing
-	// libraries stay as they are, but with true, only encrypted ones can be opened.
+	// libraries stay as they are, and still open.
 	Encrypted Encrypted `yaml:"encrypted"`
 }
 

@@ -1,0 +1,12 @@
+# The Paperless example, but without encryption, for paperless.py --unencrypted.
+name: Paperless
+compose:
+  - ../examples/paperless/docker-compose.postgres.yml
+  - ../examples/paperless/compose.override.yaml
+libraryFile:
+  extension: paperlesslib
+  type_name: Paperless Library
+secrets:
+  - PAPERLESS_SECRET_KEY
+  - PAPERLESS_ADMIN_PASSWORD
+memory_mib: 4096

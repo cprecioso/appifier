@@ -54,10 +54,10 @@ The icon is the app's logo on a white plate. Appifier looks for the logo in the 
 libraryFile:
   extension: paperlesslib       # these two are optional
   type_name: Paperless Library
-  encrypted: optional
+  encrypted: true              # or optional
 ```
 
-With `optional`, the dialog for a new document offers encryption. With `true`, every document is encrypted, and the app refuses others. The default is `false`. Existing documents cannot be converted.
+With `true`, as in the Paperless example, every new document is encrypted and needs a password. With `optional`, the dialog for a new document offers it. The default is `false`. Existing documents without encryption still open, but cannot be converted.
 
 Encryption covers everything in the document: files, databases, generated secrets, logs and logins. The key is random. It is kept in the Keychain of this Mac, so that opening asks nothing, and in the document, protected by the password. On another Mac, the app asks for the password once.
 
@@ -97,7 +97,7 @@ checks/moving.py "build/check/Appifier Check.app"         # moving, copying and 
 checks/network.py "build/check/Appifier Check.app"        # the firewall, being offline, several apps at once
 
 ./appifier build --automation --output build/check examples/paperless/appifier.yaml
-checks/paperless.py "build/check/Paperless Check.app"     # the whole app, end to end; also with --encrypted
+checks/paperless.py "build/check/Paperless Check.app"     # the whole app, end to end
 
 ./appifier build --automation --output build/check examples/immich/appifier.yaml
 checks/examples.py immich "build/check/Immich Check.app"  # also for karakeep and memos

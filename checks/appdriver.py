@@ -11,6 +11,10 @@ import tempfile
 import time
 
 
+SCREEN = os.path.join(tempfile.gettempdir(), f"appifier-screen-{os.getpid()}")
+atexit.register(lambda: os.path.exists(SCREEN) and os.remove(SCREEN))
+
+
 class AppError(Exception):
     pass
 
@@ -130,6 +134,25 @@ class App:
             return state["state"] == "running" and state
 
         return self.wait_for(running, "the services", timeout)
+
+    def read(self, window):
+        """The words that are really on the screen in a window, and where. Needs the
+        permission to record the screen."""
+        if not os.path.exists(SCREEN):
+            subprocess.run(["swiftc", "-o", SCREEN, os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.swift")], check=True)
+        photo = os.path.join(self.folder, "window.png")
+        subprocess.run(["screencapture", "-x", "-o", "-l", str(window), photo], capture_output=True)
+        return json.loads(subprocess.run([SCREEN, photo], check=True, capture_output=True).stdout)
+
+    def click(self, text):
+        """Clicks the first thing in any window that starts with this text."""
+
+        def find():
+            words = ({"window": window["number"], **word} for window in self.send("windows") for word in self.read(window["number"]))
+            return next((word for word in words if word["text"].startswith(text)), None)
+
+        word = self.wait_for(find, f"“{text}” on the screen", 20)
+        self.send("click", window=word["window"], x=word["x"], y=word["y"])
 
     def answer_password(self, password, repeated=None):
         """Answers the password dialog. Returns what is wrong, or None once it is gone."""

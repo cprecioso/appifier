@@ -8,7 +8,7 @@ compose:
 libraryFile:
   extension: paperlesslib
   type_name: Paperless Library
-  encrypted: optional
+  encrypted: true
 # Every document gets its own. The official env file ships with "change-me" as
 # the key, and nobody has to know the password, see compose.override.yaml.
 secrets:
