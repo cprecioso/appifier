@@ -17,7 +17,6 @@ import os
 import random
 import re
 import shutil
-import socket
 import tempfile
 import time
 
@@ -54,26 +53,12 @@ def query(app, sql):
     return result["output"]
 
 
-def talk(port, data):
-    """Sends bytes to the app's port and returns the answer."""
-    with socket.create_connection(("127.0.0.1", port), 5) as connection:
-        connection.sendall(data)
-        connection.shutdown(socket.SHUT_WR)
-        answer = b""
-        while more := connection.recv(4096):
-            answer += more
-        return answer
-
-
 def check_ports(app):
     port = app.state()["port"]
     check(app.vm_pids() != [], "found the virtual machine process")
     check(app.listeners() == [f"127.0.0.1:{port}"], f"the only TCP listener is 127.0.0.1:{port}")
-    request = b"\x05\x01\x00\x03\x0dlocalhost\x00\x50"
-    check(talk(port, b"GET /entries HTTP/1.1\r\nHost: localhost\r\n\r\n") == b"", "it does not answer to plain HTTP")
-    check(talk(port, b"\x05\x01\x00" + request) == b"\x05\xff", "it refuses connections without a password")
-    wrong = b"\x01\x08appifier" + bytes([64]) + b"0" * 64
-    check(talk(port, b"\x05\x01\x02" + wrong + request) == b"\x05\x02\x01\x01", "it refuses a wrong password")
+    for text in app.check_password():
+        check(True, text)
 
 
 def check_isolation(app):

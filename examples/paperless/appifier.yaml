@@ -2,11 +2,15 @@
 # unchanged, from
 # https://github.com/paperless-ngx/paperless-ngx/tree/v3.6.3/docker/compose
 name: Paperless
-compose: docker-compose.postgres.yml
+compose:
+  - docker-compose.postgres.yml
+  - compose.override.yaml
 document:
   extension: paperlesslib
   type_name: Paperless Library
-# The official env file ships with "change-me". Every document gets its own key.
+# Every document gets its own. The official env file ships with "change-me" as
+# the key, and nobody has to know the password, see compose.override.yaml.
 secrets:
   - PAPERLESS_SECRET_KEY
+  - PAPERLESS_ADMIN_PASSWORD
 memory_mib: 4096

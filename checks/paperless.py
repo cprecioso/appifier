@@ -15,20 +15,6 @@ import time
 
 from appdriver import App
 
-PASSWORD = "only-for-this-check"
-
-SIGN_UP = """
-const set = (name, value) => { document.querySelector(`input[name=${name}]`).value = value };
-set('username', 'admin'); set('password1', '%s'); set('password2', '%s');
-document.querySelector('form').submit(); return true
-""" % (PASSWORD, PASSWORD)
-
-LOG_IN = """
-document.querySelector('input[name=login]').value = 'admin';
-document.querySelector('input[name=password]').value = '%s';
-document.querySelector('form').submit(); return true
-""" % PASSWORD
-
 # Draws a page of text, so that only OCR can find the words, and gives it to the
 # page's own file input, as if it was picked in the open panel.
 UPLOAD = """
@@ -44,6 +30,9 @@ input.dispatchEvent(new Event('change', {bubbles: true})); return true
 """
 
 DOCUMENTS = "return (await (await fetch('/api/documents/?ordering=id')).json()).results.map(d => ({id: d.id, title: d.title, content: d.content}))"
+
+
+SETTINGS = "return (await (await fetch('/api/ui_settings/')).json())"
 
 
 def step(text):
@@ -76,6 +65,22 @@ def upload(app, word):
         f"the live update about {word}",
         90,
     )
+
+
+def check_signed_in(app, text):
+    app.wait_for(lambda: "Dashboard" in text_on_page(app), "the dashboard", 60)
+    user = app.javascript(SETTINGS)["user"]
+    check(user["username"] == "admin" and user["is_superuser"], text)
+
+
+def check_updates_are_off(app):
+    """The page keeps the answer in the settings of the account, and only asks the
+    server to look for updates when that is yes."""
+    app.wait_for(lambda: app.javascript(SETTINGS)["settings"].get("update_checking", {}).get("enabled") is False, "the update setting", 20)
+    check(app.javascript("return !document.querySelector('.version-check')"), "there is no question about update checks")
+    seen = app.javascript("return performance.getEntriesByType('resource').map(e => e.name)")
+    check(seen and not any("remote_version" in url for url in seen), "the page asked for no update check")
+    check(all(url.startswith("http://paperless-check.localhost/") for url in seen), f"all {len(seen)} requests of the page went to Paperless")
 
 
 def documents(app):
@@ -122,12 +127,12 @@ def main():
         app.wait_until_running(900)
         check(os.path.isdir(library), "a new library was created and Paperless started")
         check(len(app.state()["windows"]) == 1, "the welcome window made way for the library")
-        app.wait_for(lambda: app.javascript("return !!document.querySelector('input[name=password1]')"), "the sign-up form")
-        app.javascript(SIGN_UP)
-        app.wait_for(lambda: "Dashboard" in text_on_page(app), "the dashboard")
-        check(True, "made the first account")
+        check_signed_in(app, "the new library opened signed in, without a question")
+        check_updates_are_off(app)
         check(app.vm_pids() != [], "found the virtual machine process")
         check_listeners(app)
+        for text in app.check_password():
+            check(True, text)
 
         upload(app, "Zanzibar")
         check(True, "the page announced the finished document through its WebSocket")
@@ -152,6 +157,10 @@ def main():
         upload(app, "Reykjavik")
         check(has(app, "Reykjavik"), "a document can be added after the crashes")
 
+        app.javascript("location.href = '/accounts/logout/'; return true")
+        time.sleep(2)
+        check_signed_in(app, "logging out signs in again")
+
         seconds = app.quit()
         check(True, f"quit after a clean shutdown of {seconds:.1f} s")
         check(app.vm_pids() == [], "no virtual machine is left")
@@ -159,7 +168,8 @@ def main():
         app = App(options.app).launch(library)
         app.wait_until_running()
         app.wait_for(lambda: has(app, "Zanzibar") and has(app, "Reykjavik"), "the documents")
-        check(True, "reopened, still logged in, with both documents")
+        check(True, "reopened with both documents")
+        check_signed_in(app, "still signed in")
         check(download(app, first) == original, "the first document is still identical")
 
         upload(app, "Valparaiso")

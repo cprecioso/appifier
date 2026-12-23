@@ -19,7 +19,8 @@
   "diskSync": "full",
   "initImage": "",
   "secrets": [
-    "PAPERLESS_SECRET_KEY"
+    "PAPERLESS_SECRET_KEY",
+    "PAPERLESS_ADMIN_PASSWORD"
   ],
   "services": [
     {
@@ -119,8 +120,12 @@
         "/init"
       ],
       "environment": {
+        "PAPERLESS_ADMIN_PASSWORD": "@@appifier-secret:PAPERLESS_ADMIN_PASSWORD@@",
+        "PAPERLESS_ADMIN_USER": "admin",
+        "PAPERLESS_AUTO_LOGIN_USERNAME": "admin",
         "PAPERLESS_DBENGINE": "postgresql",
         "PAPERLESS_DBHOST": "db",
+        "PAPERLESS_ENABLE_UPDATE_CHECK": "false",
         "PAPERLESS_REDIS": "redis://broker:6379",
         "PAPERLESS_SECRET_KEY": "@@appifier-secret:PAPERLESS_SECRET_KEY@@"
       },

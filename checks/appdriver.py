@@ -118,6 +118,32 @@ class App:
         ).stdout
         return sorted({line[1:] for line in output.splitlines() if line.startswith("n")})
 
+    def check_password(self):
+        """Tries the app's port as another program on this Mac would, and returns what held."""
+
+        def talk(data):
+            with socket.create_connection(("127.0.0.1", self.state()["port"]), 5) as connection:
+                connection.sendall(data)
+                connection.shutdown(socket.SHUT_WR)
+                answer = b""
+                while more := connection.recv(4096):
+                    answer += more
+                return answer
+
+        connect = b"\x05\x01\x00\x03\x0dlocalhost\x00\x50"
+        page = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        wrong = b"\x01\x08appifier" + bytes([64]) + b"0" * 64
+        attempts = [
+            ("it does not answer to plain HTTP", page, b""),
+            ("it refuses connections without a password", b"\x05\x01\x00" + connect + page, b"\x05\xff"),
+            ("it refuses a wrong password", b"\x05\x01\x02" + wrong + connect + page, b"\x05\x02\x01\x01"),
+        ]
+        for text, data, expected in attempts:
+            answer = talk(data)
+            if answer != expected:
+                raise SystemExit(f"FAILED: {text}: {answer[:200]}")
+        return [text for text, _, _ in attempts]
+
     def vm_pids(self):
         """Virtual machine processes that have this app's open document."""
         output = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
