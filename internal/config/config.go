@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -26,6 +27,13 @@ type Config struct {
 	// Icon is an image file with the logo, relative to the config file. Without
 	// it, the logo comes from the image that serves the web page.
 	Icon string `yaml:"icon"`
+	// AccentColor is the color of buttons, selections and other controls, such as
+	// "#17541f". The quotes matter, because # starts a comment. macOS uses it only when
+	// the accent color in System Settings is Multicolor. Otherwise, and without this
+	// setting, controls have the color that is chosen there.
+	AccentColor string `yaml:"accent_color"`
+	// AccentColorDark replaces it in dark mode.
+	AccentColorDark string `yaml:"accent_color_dark"`
 	// Frontend is "service:port". Only needed when the choice is ambiguous.
 	Frontend string `yaml:"frontend"`
 	// Listens corrects which ports a service uses inside its container, for
@@ -104,20 +112,20 @@ func (l *StringList) UnmarshalYAML(node *yaml.Node) error {
 var (
 	identifierPattern = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 	extensionPattern  = regexp.MustCompile(`^[a-z0-9]+$`)
+	colorPattern      = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 	variablePattern   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	unquotedColor     = regexp.MustCompile(`(?m)^accent_color(_dark)?:\s*#`)
 	notSlug           = regexp.MustCompile(`[^a-z0-9]+`)
 )
 
 // Load reads and validates a config file and fills in the defaults.
 func Load(path string) (*Config, error) {
-	file, err := os.Open(path)
+	text, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-
 	cfg := &Config{}
-	decoder := yaml.NewDecoder(file)
+	decoder := yaml.NewDecoder(bytes.NewReader(text))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(cfg); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -127,6 +135,9 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	cfg.dir = dir
+	if unquotedColor.Match(text) {
+		return nil, fmt.Errorf(`%s: colors need quotes, such as "#17541f", because # starts a comment`, path)
+	}
 	cfg.applyDefaults()
 	if err := cfg.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -171,6 +182,10 @@ func (c *Config) validate() error {
 	check(len(c.Compose) > 0, "compose is required: the path of the compose file")
 	check(identifierPattern.MatchString(c.Identifier), "identifier %q is not a bundle identifier such as com.example.app", c.Identifier)
 	check(extensionPattern.MatchString(c.LibraryFile.Extension), "libraryFile.extension %q can only have lowercase letters and digits", c.LibraryFile.Extension)
+	for _, color := range []string{c.AccentColor, c.AccentColorDark} {
+		check(color == "" || colorPattern.MatchString(color), "%q is not a color such as \"#17541f\"", color)
+	}
+	check(c.AccentColor != "" || c.AccentColorDark == "", "accent_color_dark needs accent_color too")
 	check(c.DiskSync == "full" || c.DiskSync == "fsync", "disk_sync must be full or fsync, not %q", c.DiskSync)
 	check(c.DiskGiB >= 1 && c.DiskGiB <= 4096, "disk_gib must be between 1 and 4096")
 	check(c.MemoryMiB >= 256, "memory_mib must be at least 256")

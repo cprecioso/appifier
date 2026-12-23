@@ -1,6 +1,8 @@
 # docker-compose.yml is the official file, unchanged, from
 # https://github.com/karakeep-app/karakeep/tree/v0.36.0/docker
 name: Karakeep
+accent_color: "#0f172a"
+accent_color_dark: "#3268f1"
 compose: docker-compose.yml
 secrets:
   - NEXTAUTH_SECRET

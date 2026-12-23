@@ -40,6 +40,7 @@ The Paperless example opens without a login, because only the app can reach the 
 |---|---|---|
 | `frontend` | the only published port | `service:port` of the web page |
 | `icon` | the app's logo | an image file, such as `logo.svg` |
+| `accent_color` | the one in System Settings | such as `"#17541f"`, for buttons and selections; `accent_color_dark` for dark mode. macOS only uses it when the accent color in System Settings is Multicolor |
 | `disk_sync` | `full` | `fsync` is faster, but a power cut can lose recent changes |
 | `disk_gib` | `256` | the most a document can hold; cannot be changed later |
 | `libraryFile: encrypted` | `false` | see [Encryption](#encryption) |
@@ -50,10 +51,10 @@ The icon is the app's logo on a white plate. Appifier looks for the logo in the 
 
 ## The Xcode project
 
-`./appifier build` writes a small Xcode project for each app, and builds it with Xcode. Open `build/projects/<name>/<name>.xcodeproj` to run or debug the app there. It only has what is particular to the app: a `Main.swift` with its configuration, `Info.plist`, entitlements, icon and services. Everything else is in the Swift package in [runtime](runtime).
+`./appifier build` writes a small Xcode project for each app, and builds it with Xcode. Open `build/projects/<name>/<name>.xcodeproj` to run or debug the app there. It only has what is particular to the app: a `Main.swift` with its configuration, `Info.plist`, entitlements, icon, accent color and services. Everything else is in the Swift package in [runtime](runtime).
 
 - The next build of the same app replaces the project. To keep changes, copy its folder to another name in `build/projects`.
-- The project refers to `runtime` and `build/support` by relative paths. It works as long as it stays at that depth in this repository, and the repository itself can be anywhere.
+- A project only builds inside this repository, at that depth, because it refers to `runtime` and `build/support` by relative paths. The repository itself can be anywhere.
 - Projects are signed for this Mac only. `--sign` signs the finished app, so nothing about the identity is in the project.
 
 ## Encryption

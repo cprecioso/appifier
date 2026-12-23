@@ -148,11 +148,11 @@ func build(ctx context.Context, support Support, name string) (string, error) {
 		"-onlyUsePackageVersionsFromResolvedFile", "-skipPackagePluginValidation", "-skipMacroValidation", "ARCHS=arm64")
 }
 
-func makeIcon(ctx context.Context, support Support, output, name string, logos []string) (string, error) {
-	command := exec.CommandContext(ctx, support.tool("AppifierMakeIcon"), append([]string{output, name}, logos...)...)
+func drawLogo(ctx context.Context, support Support, output, name string, logos []string) (string, error) {
+	command := exec.CommandContext(ctx, support.tool("AppifierDrawLogo"), append([]string{output, name}, logos...)...)
 	logo, err := command.Output()
 	if err != nil {
-		return "", fmt.Errorf("cannot make the icon: %w", err)
+		return "", fmt.Errorf("cannot draw the logo: %w", err)
 	}
 	return string(bytes.TrimSpace(logo)), nil
 }

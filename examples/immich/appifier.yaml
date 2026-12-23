@@ -1,6 +1,7 @@
 # docker-compose.yml and .env (example.env) are the official files, unchanged, from
 # https://github.com/immich-app/immich/releases/tag/v4.0.1
 name: Immich
+accent_color: "#4250af"
 compose: docker-compose.yml
 secrets:
   - DB_PASSWORD

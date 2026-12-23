@@ -2,6 +2,8 @@
 # unchanged, from
 # https://github.com/paperless-ngx/paperless-ngx/tree/v3.6.3/docker/compose
 name: Paperless
+accent_color: "#17541f"
+accent_color_dark: "#227c2e"
 compose:
   - docker-compose.postgres.yml
   - compose.override.yaml
