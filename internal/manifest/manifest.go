@@ -16,6 +16,8 @@ type Manifest struct {
 	Frontend      Frontend `json:"frontend"`
 	VM            VM       `json:"vm"`
 	DiskSync      DiskSync `json:"diskSync"`
+	// Encryption says whether new documents are encrypted.
+	Encryption Encryption `json:"encryption"`
 	// InitImage is the framework's guest system, pinned by digest.
 	InitImage string `json:"initImage"`
 	// Secrets are generated once per document. Their values replace
@@ -53,6 +55,18 @@ const (
 	DiskSyncFull DiskSync = "full"
 	// DiskSyncFsync reaches the drive, which may still hold it in its cache.
 	DiskSyncFsync DiskSync = "fsync"
+)
+
+// Encryption covers a whole document: files, databases and secrets.
+type Encryption string
+
+const (
+	EncryptionNever Encryption = "never"
+	// EncryptionOptional asks when a document is made.
+	EncryptionOptional Encryption = "optional"
+	// EncryptionAlways also refuses to open documents that are not encrypted, so
+	// that nobody can slip one in.
+	EncryptionAlways Encryption = "always"
 )
 
 type Service struct {

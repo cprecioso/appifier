@@ -16,12 +16,14 @@ let package = Package(
         // Keep `InitImageTag` in internal/images/images.go in step with it.
         .package(url: "https://github.com/apple/containerization.git", exact: "0.61.0"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.80.0"),
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "4.0.0"),
     ],
     targets: [
         // Everything except the user interface: document, images, virtual machine, proxy.
         .target(
             name: "AppifierCore",
             dependencies: containerization + [
+                .product(name: "CryptoExtras", package: "swift-crypto"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),
             ]

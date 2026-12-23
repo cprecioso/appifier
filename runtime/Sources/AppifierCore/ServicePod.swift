@@ -14,20 +14,26 @@ import SystemPackage
 final class ServicePod: Sendable {
     private static let bridge = "appifier-bridge"
     private static let bridgePort: UInt32 = 5000
-    private static let dataVolume = "data"
-    private static let toolsVolume = "tools"
+    private static let dataVolume = EncryptedDisk.dataVolume
+    private static let toolsVolume = EncryptedDisk.toolsVolume
+    /// Folder on the document's disk, and in the bridge. Only used when encrypted.
+    private static let logsFolder = "logs"
 
     private let pod: LinuxPod
     private let services: [Manifest.Service]
     private let status: [String: Observed<ServiceStatus>]
     private let logs: [String: ServiceLog]
+    /// Set when the document is encrypted.
+    private let libraryLogs: LibraryLogs?
+    private let logWriter: Observed<LinuxProcess?> = Observed(nil)
     let internet: InternetAccess
     private let healthChecks: Observed<[Task<Void, Never>]> = Observed([])
 
-    private init(pod: LinuxPod, services: [Manifest.Service], logs: [String: ServiceLog], internet: InternetAccess) {
+    private init(pod: LinuxPod, services: [Manifest.Service], logs: [String: ServiceLog], libraryLogs: LibraryLogs?, internet: InternetAccess) {
         self.pod = pod
         self.services = services
         self.logs = logs
+        self.libraryLogs = libraryLogs
         self.internet = internet
         status = Dictionary(uniqueKeysWithValues: services.map { ($0.name, Observed(ServiceStatus())) })
     }
@@ -35,7 +41,7 @@ final class ServicePod: Sendable {
     // MARK: Boot
 
     static func boot(
-        resources: AppResources, images: ImageLibrary.Prepared, library: LibraryPackage, scratch: URL, logs directory: URL
+        resources: AppResources, images: ImageLibrary.Prepared, library: LibraryPackage, scratch: URL, logs directory: URL?
     ) async throws -> ServicePod {
         let manifest = resources.manifest
         let services = manifest.services.map { $0.resolving(secrets: library.info.secrets) }
@@ -43,41 +49,54 @@ final class ServicePod: Sendable {
         let internet = try InternetAccess()
         let disk = library.disk.path(percentEncoded: false)
 
-        let manager = DiskSyncVirtualMachineManager(
-            base: VZVirtualMachineManager(
-                kernel: Kernel(path: resources.kernel, platform: .linuxArm),
-                initialFilesystem: .block(format: "ext4", source: images.guestSystem.path(percentEncoded: false), destination: "/", options: ["ro"])
-            ),
-            disk: disk,
-            mode: manifest.diskSync
-        )
         let tools = scratch.appending(path: "tools.ext4")
         let bridgeRoot = scratch.appending(path: "bridge.ext4")
-        try makeToolsDisk(at: tools, guestProgram: resources.guestProgram)
+        var volumes: [LinuxPod.PodVolume] = [
+            .init(name: toolsVolume, source: .diskImage(path: tools, readOnly: true), format: "ext4"),
+            .init(name: dataVolume, source: .diskImage(path: library.disk), format: "ext4"),
+        ]
+        var modes = [disk: manifest.diskSync.rawValue]
+        var base: any VirtualMachineManager = manager(resources: resources, guestSystem: images.guestSystem)
+        if let key = library.key {
+            base = UnlockingVirtualMachineManager(base: base, disk: EncryptedDisk(key: key.diskKey))
+            let changes = scratch.appending(path: "scratch.img")
+            try makeSparseFile(at: changes, size: EncryptedDisk.scratchSize)
+            modes[changes.path(percentEncoded: false)] = "none"
+            volumes.insert(.init(name: EncryptedDisk.scratchVolume, source: .diskImage(path: changes), format: "ext4"), at: 1)
+        }
+        let manager = DiskSyncVirtualMachineManager(base: base, modes: modes), podVolumes = volumes
+        try makeToolsDisk(at: tools, resources: resources)
         try FileManager.default.copyItem(at: tools, to: bridgeRoot)
+
+        // Without a folder on the Mac, logs go into the document.
+        let libraryLogs = directory == nil ? LibraryLogs() : nil
+        func log(_ name: String) -> ServiceLog {
+            guard let directory else { return ServiceLog { libraryLogs?.append($0, of: name) } }
+            let file = LogFile(url: directory.appending(path: "\(name).log"))
+            return ServiceLog(write: file.append)
+        }
+        let bootLog: BootLog = if let directory { .file(path: directory.appending(path: "system.log"), append: false) } else { .fileHandle(lines(to: log("system"))) }
 
         // The pod's name must differ from every service's: the framework keeps
         // the disks of both in one table.
         let pod = try LinuxPod("appifier-pod", vmm: manager, vm: VMResources(cpus: manifest.vm.cpus, memoryInBytes: memory)) { pod in
             pod.interfaces = internet.interfaces
             pod.dns = internet.dns
-            pod.volumes = [
-                .init(name: dataVolume, source: .diskImage(path: library.disk), format: "ext4"),
-                .init(name: toolsVolume, source: .diskImage(path: tools, readOnly: true), format: "ext4"),
-            ]
+            pod.volumes = podVolumes
             pod.hosts = Hosts(entries: [
                 .localHostIPV4(), .init(ipAddress: "127.0.0.1", hostnames: Array(Set(services.flatMap(\.hostnames))).sorted()),
             ])
-            pod.bootLog = .file(path: directory.appending(path: "system.log"), append: false)
+            pod.bootLog = bootLog
         }
 
-        let logs = Dictionary(uniqueKeysWithValues: services.map { ($0.name, ServiceLog(url: directory.appending(path: "\($0.name).log"))) })
-        let result = ServicePod(pod: pod, services: services, logs: logs, internet: internet)
+        let logs = Dictionary(uniqueKeysWithValues: services.map { ($0.name, log($0.name)) })
+        let result = ServicePod(pod: pod, services: services, logs: logs, libraryLogs: libraryLogs, internet: internet)
 
         try await pod.addContainer(bridge, rootfs: disposable(bridgeRoot)) { container in
             container.process.arguments = ["/appifier-guest", "forward", "\(bridgePort)=127.0.0.1:\(manifest.frontend.port)"]
             container.memoryInBytes = 64 << 20
             container.readonlyPaths = []  // The firewall changes network settings.
+            if libraryLogs != nil { container.mounts.append(.sharedMount(name: dataVolume, destination: "/\(logsFolder)", subpath: logsFolder)) }
         }
         for service in services {
             guard let image = images.images[service.image.reference] else { continue }
@@ -90,11 +109,24 @@ final class ServicePod: Sendable {
             try await pod.startContainer(bridge)
             // Before any service starts, and no service starts without it.
             if let mode = firewallMode(manifest) { try await result.setUpFirewall(mode) }
+            if let libraryLogs { try await result.startWriting(libraryLogs) }
         } catch {
             try? await pod.stop()
             throw error
         }
         return result
+    }
+
+    static func manager(resources: AppResources, guestSystem: URL) -> VZVirtualMachineManager {
+        VZVirtualMachineManager(
+            kernel: Kernel(path: resources.kernel, platform: .linuxArm),
+            initialFilesystem: .block(format: "ext4", source: guestSystem.path(percentEncoded: false), destination: "/", options: ["ro"]))
+    }
+
+    private static func makeSparseFile(at url: URL, size: off_t) throws {
+        let path = url.path(percentEncoded: false)
+        guard FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]), truncate(path, size) == 0
+        else { throw POSIXError.current }
     }
 
     private func setUpFirewall(_ mode: String) async throws {
@@ -126,13 +158,15 @@ final class ServicePod: Sendable {
             runtimeOptions: ["vzDiskImageSynchronizationMode=none"])
     }
 
-    /// A small disk with the guest program. It doubles as the bridge's root.
-    static func makeToolsDisk(at url: URL, guestProgram: URL) throws {
+    /// A small disk with the guest programs. It doubles as the bridge's root.
+    static func makeToolsDisk(at url: URL, resources: AppResources) throws {
         let disk = try EXT4.Formatter(FilePath(url.path(percentEncoded: false)), minDiskSize: 16 << 20)
-        guard let program = InputStream(url: guestProgram) else { throw CocoaError(.fileReadNoSuchFile) }
-        program.open()
-        defer { program.close() }
-        try disk.create(path: "/appifier-guest", mode: EXT4.Inode.Mode(.S_IFREG, 0o755), buf: program)
+        for (name, file) in ["appifier-guest": resources.guestProgram, "mke2fs": resources.diskFormatter] {
+            guard let program = InputStream(url: file) else { throw CocoaError(.fileReadNoSuchFile) }
+            program.open()
+            defer { program.close() }
+            try disk.create(path: FilePath("/\(name)"), mode: EXT4.Inode.Mode(.S_IFREG, 0o755), buf: program)
+        }
         for directory in ["/dev", "/etc", "/proc", "/sys"] {
             try disk.create(path: FilePath(directory), mode: EXT4.Inode.Mode(.S_IFDIR, 0o755))
         }
@@ -248,6 +282,47 @@ final class ServicePod: Sendable {
         (logs[service]?.recentLines ?? []).suffix(12).joined(separator: "\n")
     }
 
+    // MARK: Logs of encrypted documents
+
+    /// A handle that passes every line written to it on to a log.
+    private static func lines(to log: ServiceLog) -> FileHandle {
+        let pipe = Pipe(), writer = LineWriter(log.append)
+        pipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil } else { writer.write(data) }
+        }
+        return pipe.fileHandleForWriting
+    }
+
+    private func startWriting(_ logs: LibraryLogs) async throws {
+        let process = try await pod.execInContainer(Self.bridge, processID: "logs") { process in
+            process.arguments = ["/appifier-guest", "write-logs", "/\(Self.logsFolder)"]
+            process.stdin = logs
+        }
+        try await process.start()
+        logWriter.update { $0 = process }
+    }
+
+    /// The logs of this run and the one before, from the document's disk.
+    func libraryLogText() async throws -> String {
+        let text = Observed<[String]>([])
+        let output = LineWriter { line in text.update { $0.append(line) } }
+        let process = try await pod.execInContainer(Self.bridge, processID: UUID().uuidString) { process in
+            process.arguments = ["/appifier-guest", "show-logs", "/\(Self.logsFolder)"]
+            process.stdout = output
+        }
+        try await process.start()
+        _ = try await process.wait(timeoutInSeconds: 30)
+        try? await process.delete()
+        output.close()
+        return text.value.joined(separator: "\n")
+    }
+
+    /// What is still in memory, for when the virtual machine is gone.
+    var recentLogText: String {
+        logs.sorted { $0.key < $1.key }.map { "===== \($0.key) =====\n\($0.value.recentLines.joined(separator: "\n"))\n" }.joined(separator: "\n")
+    }
+
     var statuses: [String: ServiceStatus] { status.mapValues(\.value) }
 
     // MARK: Health
@@ -332,12 +407,15 @@ final class ServicePod: Sendable {
     /// unmounts the document's disk and turns the machine off.
     func stop() async throws {
         for task in healthChecks.value { task.cancel() }
-        // Gives space that was freed inside back to the Mac.
+        // Gives space that was freed inside back to the Mac. `UnlockingAgent` does it
+        // for encrypted documents.
         try? await pod.filesystemOperation(volume: Self.dataVolume, operation: .trim)
         for service in services.reversed() {
             guard (try? await pod.killContainer(service.name, signal: .term)) != nil else { continue }
             _ = try? await pod.waitContainer(service.name, timeoutInSeconds: Int64(service.stopGraceSeconds.rounded(.up)) + 5)
         }
+        libraryLogs?.finish()
+        _ = try? await logWriter.value?.wait(timeoutInSeconds: 5)
         try? await pod.killContainer(Self.bridge, signal: .term)
         _ = try? await pod.waitContainer(Self.bridge, timeoutInSeconds: 10)
         try await pod.stop()

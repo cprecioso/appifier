@@ -25,12 +25,18 @@ public struct AppResources: Sendable {
     public let manifest: Manifest
     let kernel: URL
     let guestProgram: URL
+    let diskFormatter: URL
+    /// With an empty file system.
     let blankDisk: URL
+    /// With nothing, for encrypted documents.
+    let emptyDisk: URL
 
     public init(directory: URL) throws {
         manifest = try Manifest.load(from: directory.appending(path: "manifest.json"))
         kernel = directory.appending(path: "vmlinux")
         guestProgram = directory.appending(path: "appifier-guest")
+        diskFormatter = directory.appending(path: "mke2fs")
         blankDisk = directory.appending(path: "blank.asif")
+        emptyDisk = directory.appending(path: "empty.asif")
     }
 }

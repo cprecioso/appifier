@@ -44,6 +44,7 @@ func run(ctx context.Context, arguments []string) error {
 	output := flags.String("output", "dist", "folder for the finished app")
 	support := flags.String("support", defaultSupport(), "folder with the prebuilt runtime")
 	diskSync := flags.String("disk-sync", "", "override disk_sync from the config: full or fsync")
+	identity := flags.String("sign", "-", "code signing identity, a name or hash from 'security find-identity -v -p codesigning'; \"-\" signs for this Mac only")
 	automation := flags.Bool("automation", false, "make a separate test app, named \"... Check\", that scripts can control; never use it for real data")
 	flags.Usage = func() {
 		fmt.Fprint(flags.Output(), usage)
@@ -93,7 +94,7 @@ func run(ctx context.Context, arguments []string) error {
 	result.Manifest.InitImage = initImage.Pinned
 	result.Manifest.Automation = *automation
 	logos, source := findLogos(ctx, cfg, result.Manifest, *support)
-	app, err := bundle.Create(ctx, bundle.Support(*support), cfg, result.Manifest, logos, *output)
+	app, err := bundle.Create(ctx, bundle.Support(*support), cfg, result.Manifest, *output, bundle.Options{Logos: logos, Identity: *identity})
 	if err != nil {
 		return err
 	}
@@ -128,6 +129,7 @@ func describe(result *translate.Result) {
 	}
 	fmt.Printf("  shows %s port %d; %d MiB of memory; %s disk sync\n",
 		m.Frontend.Service, m.Frontend.Port, m.VM.MemoryMiB, m.DiskSync)
+	fmt.Printf("  encrypts new documents: %s\n", m.Encryption)
 	fmt.Printf("  downloads %d MB on first launch\n", result.DownloadBytes/1_000_000)
 	for _, note := range result.Notes {
 		fmt.Println("  note:", note)

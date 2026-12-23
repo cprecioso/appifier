@@ -21,10 +21,10 @@ type Config struct {
 	// Compose files, relative to the config file. Later ones override earlier ones.
 	Compose StringList `yaml:"compose"`
 	// Profiles of the compose file to enable.
-	Profiles   []string `yaml:"profiles"`
-	Identifier string   `yaml:"identifier"`
-	Version    string   `yaml:"version"`
-	Document   Document `yaml:"document"`
+	Profiles    []string    `yaml:"profiles"`
+	Identifier  string      `yaml:"identifier"`
+	Version     string      `yaml:"version"`
+	LibraryFile LibraryFile `yaml:"libraryFile"`
 	// Icon is an image file with the logo, relative to the config file. Without
 	// it, the logo comes from the image that serves the web page.
 	Icon string `yaml:"icon"`
@@ -47,9 +47,33 @@ type Config struct {
 	dir string
 }
 
-type Document struct {
+// LibraryFile describes the documents of the app.
+type LibraryFile struct {
 	Extension string `yaml:"extension"`
 	TypeName  string `yaml:"type_name"`
+	// Encrypted is true, false (the default) or "optional", which lets people
+	// choose for every new library. It covers everything in the library. Existing
+	// libraries stay as they are, but with true, only encrypted ones can be opened.
+	Encrypted Encrypted `yaml:"encrypted"`
+}
+
+// Encrypted is true, false or "optional" in the file.
+type Encrypted manifest.Encryption
+
+func (e *Encrypted) UnmarshalYAML(node *yaml.Node) error {
+	var always bool
+	if node.Decode(&always) == nil {
+		*e = Encrypted(manifest.EncryptionNever)
+		if always {
+			*e = Encrypted(manifest.EncryptionAlways)
+		}
+		return nil
+	}
+	if node.Kind != yaml.ScalarNode || node.Value != "optional" {
+		return fmt.Errorf(`line %d: encrypted must be true, false or "optional"`, node.Line)
+	}
+	*e = Encrypted(manifest.EncryptionOptional)
+	return nil
 }
 
 // StringList accepts a single string or a list.
@@ -105,8 +129,9 @@ func (c *Config) applyDefaults() {
 	compact := strings.ReplaceAll(c.Slug(), "-", "")
 	setDefault(&c.Identifier, "local.appifier."+c.Slug())
 	setDefault(&c.Version, "1.0")
-	setDefault(&c.Document.Extension, compact+"lib")
-	setDefault(&c.Document.TypeName, c.Name+" Library")
+	setDefault(&c.LibraryFile.Extension, compact+"lib")
+	setDefault(&c.LibraryFile.TypeName, c.Name+" Library")
+	setDefault(&c.LibraryFile.Encrypted, Encrypted(manifest.EncryptionNever))
 	setDefault(&c.DiskSync, string(manifest.DiskSyncFull))
 	setDefault(&c.DiskGiB, 256)
 	setDefault(&c.MemoryMiB, 2048)
@@ -132,7 +157,7 @@ func (c *Config) validate() error {
 	check(!strings.HasPrefix(c.Name, "."), "name cannot start with a dot")
 	check(len(c.Compose) > 0, "compose is required: the path of the compose file")
 	check(identifierPattern.MatchString(c.Identifier), "identifier %q is not a bundle identifier such as com.example.app", c.Identifier)
-	check(extensionPattern.MatchString(c.Document.Extension), "document.extension %q can only have lowercase letters and digits", c.Document.Extension)
+	check(extensionPattern.MatchString(c.LibraryFile.Extension), "libraryFile.extension %q can only have lowercase letters and digits", c.LibraryFile.Extension)
 	check(c.DiskSync == string(manifest.DiskSyncFull) || c.DiskSync == string(manifest.DiskSyncFsync), "disk_sync must be full or fsync, not %q", c.DiskSync)
 	check(c.DiskGiB >= 1 && c.DiskGiB <= 4096, "disk_gib must be between 1 and 4096")
 	check(c.MemoryMiB >= 256, "memory_mib must be at least 256")
@@ -158,8 +183,8 @@ func (c *Config) SetDiskSync(mode string) error {
 func (c *Config) UseTestIdentity() {
 	c.Name += " Check"
 	c.Identifier += ".check"
-	c.Document.Extension += "check"
-	c.Document.TypeName += " (Check)"
+	c.LibraryFile.Extension += "check"
+	c.LibraryFile.TypeName += " (Check)"
 }
 
 // Slug is the name in the form used for host and file names.

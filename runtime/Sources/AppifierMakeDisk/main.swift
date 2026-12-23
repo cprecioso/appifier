@@ -1,5 +1,6 @@
-// Writes the disk image that every new document starts from: an empty,
-// journaled ext4 file system in Apple's sparse format (ASIF).
+// Writes the disk images that new documents start from, in Apple's sparse format
+// (ASIF): one with an empty, journaled ext4 file system, and one with nothing at
+// all. Encrypted documents need the second, because each has its own key.
 //
 // The builder runs this once per app. The app then only has to copy a small
 // file, instead of attaching disks on the Mac of the person using it.
@@ -52,7 +53,7 @@ func copyData(from source: FileDescriptor, to destination: FileDescriptor) throw
     }
 }
 
-func makeDisk(at output: String, gibibytes: UInt64) throws {
+func makeDisks(blank output: String, empty: String, gibibytes: UInt64) throws {
     let raw = output + ".raw"
     defer { try? FileManager.default.removeItem(atPath: raw) }
     // The framework formats without a journal unless asked. Crash safety needs one.
@@ -64,6 +65,8 @@ func makeDisk(at output: String, gibibytes: UInt64) throws {
 
     try? FileManager.default.removeItem(atPath: output)
     _ = try run("/usr/sbin/diskutil", ["image", "create", "blank", "--format", "ASIF", "--fs", "none", "--size", "\(size)", output])
+    try? FileManager.default.removeItem(atPath: empty)
+    try FileManager.default.copyItem(atPath: output, toPath: empty)
     let attached = try run("/usr/sbin/diskutil", ["image", "attach", "--noMount", output])
     guard let device = attached.firstMatch(of: /\/dev\/(disk\d+)/)?.1 else {
         throw Failure(description: "cannot tell where the disk image was attached: \(attached)")
@@ -80,12 +83,12 @@ func makeDisk(at output: String, gibibytes: UInt64) throws {
 }
 
 let arguments = CommandLine.arguments
-guard arguments.count == 3, let size = UInt64(arguments[2]), size > 0 else {
-    print("usage: AppifierMakeDisk <output.asif> <size in GiB>")
+guard arguments.count == 4, let size = UInt64(arguments[3]), size > 0 else {
+    print("usage: AppifierMakeDisk <blank.asif> <empty.asif> <size in GiB>")
     exit(2)
 }
 do {
-    try makeDisk(at: arguments[1], gibibytes: size)
+    try makeDisks(blank: arguments[1], empty: arguments[2], gibibytes: size)
 } catch {
     FileHandle.standardError.write(Data("\(error)\n".utf8))
     exit(1)

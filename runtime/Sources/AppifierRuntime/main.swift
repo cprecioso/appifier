@@ -12,7 +12,7 @@ do {
     let delegate = AppDelegate(environment: environment)
     application.delegate = delegate
     application.setActivationPolicy(.regular)
-    application.mainMenu = MainMenu.make(appName: environment.manifest.app.name)
+    application.mainMenu = MainMenu.make(appName: environment.manifest.app.name, canEncrypt: environment.manifest.encryption != .never)
     // The first document controller that is created becomes the shared one.
     _ = LibraryDocumentController(environment: environment)
     withExtendedLifetime(delegate) { application.run() }

@@ -27,6 +27,8 @@ public actor LibrarySession {
     private var transport: (any FrontendTransport)?
     private var scratch: ScratchDirectory?
     private var isStopping = false
+    /// Of the run that ended last, for encrypted documents.
+    private var lastLogs = ""
 
     public init(library: LibraryPackage, resources: AppResources, paths: AppPaths, images: ImageLibrary) {
         self.library = library
@@ -39,8 +41,15 @@ public actor LibrarySession {
     public nonisolated var state: State { observedState.value }
     public nonisolated var states: AsyncStream<State> { observedState.values() }
 
-    /// Log files of this document's services.
-    public nonisolated var logDirectory: URL { paths.logs.appending(path: library.info.id.uuidString) }
+    /// Log files of this document's services. Nil if it is encrypted: then its logs
+    /// are inside it, see `logText`.
+    public nonisolated var logDirectory: URL? { library.isEncrypted ? nil : paths.logs.appending(path: library.info.id.uuidString) }
+
+    /// The logs of an encrypted document.
+    public func logText() async -> String {
+        if let pod, let text = try? await pod.libraryLogText() { return text }
+        return pod?.recentLogText ?? lastLogs
+    }
 
     // MARK: Start
 
@@ -64,7 +73,7 @@ public actor LibrarySession {
 
     private func launch() async throws {
         let manifest = resources.manifest
-        try FileManager.default.createDirectory(at: logDirectory, withIntermediateDirectories: true)
+        if let logDirectory { try FileManager.default.createDirectory(at: logDirectory, withIntermediateDirectories: true) }
         set(.starting(message: "Opening…", detail: "", fraction: nil))
         let prepared = try await images.prepare(manifest) { [observedState] progress in
             observedState.update { $0 = Self.describe(progress) }
@@ -137,6 +146,22 @@ public actor LibrarySession {
         }
     }
 
+    // MARK: Create
+
+    /// Makes a new document, encrypted if there is a password. See `LibraryPackage`.
+    public static func createLibrary(
+        at url: URL, password: String?, resources: AppResources, paths: AppPaths, images: ImageLibrary, progress: @escaping @Sendable (State) -> Void
+    ) async throws -> (key: LibraryKey?, isRemembered: Bool) {
+        guard let password else { return try await LibraryPackage.create(at: url, resources: resources) }
+        // The disk is formatted in a virtual machine, because only that sees inside.
+        let guestSystem = try await images.prepareGuestSystem(resources.manifest) { progress(describe($0)) }
+        progress(.starting(message: "Creating the library…", detail: "", fraction: nil))
+        let scratch = try ScratchDirectory(in: paths.support.appending(path: "running"))
+        defer { withExtendedLifetime(scratch) {} }
+        return try await LibraryPackage.create(
+            at: url, resources: resources, encryption: .init(password: password, guestSystem: guestSystem, scratch: scratch.url))
+    }
+
     // MARK: Stop
 
     /// Shuts the services down and releases the document. Safe to call at any time.
@@ -164,6 +189,7 @@ public actor LibrarySession {
         } catch {
             logger.error("stop failed: \(error)")
         }
+        if library.isEncrypted, let pod { lastLogs = pod.recentLogText }
         scratch = nil
     }
 

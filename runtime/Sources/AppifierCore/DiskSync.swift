@@ -9,35 +9,34 @@ public enum DiskSync: String, Codable, Sendable {
     case fsync
 }
 
-/// Applies the sync mode to the document's disk.
+/// Applies sync modes to the disks of a virtual machine.
 ///
 /// `LinuxPod` has no setting for it, but the framework's lower layer does. The
 /// pod asks this manager for its virtual machine, and this passes the request
 /// on with the option added. That avoids patching the framework.
 struct DiskSyncVirtualMachineManager: VirtualMachineManager {
     let base: any VirtualMachineManager
-    /// Path of the disk image the mode applies to.
-    let disk: String
-    let mode: DiskSync
+    /// By the path of the disk image. "none" is for disks that nobody needs again.
+    let modes: [String: String]
 
     func create(config: some VMCreationConfig) async throws -> any VirtualMachineInstance {
         var configuration = config.configuration
-        var found = false
+        var found = Set<String>()
         configuration.mountsByID = configuration.mountsByID.mapValues { mounts in
             mounts.map { mount in
-                guard mount.source == disk, case .virtioblk(let options) = mount.runtimeOptions else { return mount }
-                found = true
+                guard let mode = modes[mount.source], case .virtioblk(let options) = mount.runtimeOptions else { return mount }
+                found.insert(mount.source)
                 return .block(
                     format: mount.type,
                     source: mount.source,
                     destination: mount.destination,
                     options: mount.options,
-                    runtimeOptions: options + ["vzDiskImageSynchronizationMode=\(mode.rawValue)"]
+                    runtimeOptions: options + ["vzDiskImageSynchronizationMode=\(mode)"]
                 )
             }
         }
         // Without this, a change in the framework could silently weaken the mode.
-        guard found else {
+        guard found.count == modes.count else {
             throw UserFacingError("The library's disk could not be attached safely.", detail: "The sync mode was not applied.")
         }
         return try await base.create(config: StandardVMConfig(configuration: configuration))

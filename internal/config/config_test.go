@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"appifier/internal/manifest"
 )
 
 func load(t *testing.T, text string) (*Config, error) {
@@ -21,7 +23,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Identifier != "local.appifier.my-photos" || cfg.Document.Extension != "myphotoslib" || cfg.Document.TypeName != "My Photos Library" {
+	if cfg.Identifier != "local.appifier.my-photos" || cfg.LibraryFile.Extension != "myphotoslib" || cfg.LibraryFile.TypeName != "My Photos Library" {
 		t.Errorf("wrong names: %+v", cfg)
 	}
 	if cfg.DiskSync != "full" {
@@ -29,17 +31,36 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+func TestEncrypted(t *testing.T) {
+	for text, want := range map[string]manifest.Encryption{
+		"":                                         manifest.EncryptionNever,
+		"libraryFile: {extension: x}\n":            manifest.EncryptionNever,
+		"libraryFile: {encrypted: false}\n":        manifest.EncryptionNever,
+		"libraryFile: {encrypted: true}\n":         manifest.EncryptionAlways,
+		"libraryFile: {encrypted: optional}\n":     manifest.EncryptionOptional,
+		"libraryFile: {encrypted: \"optional\"}\n": manifest.EncryptionOptional,
+	} {
+		cfg, err := load(t, "name: Test\ncompose: compose.yaml\n"+text)
+		if err != nil {
+			t.Errorf("%q: %v", text, err)
+		} else if manifest.Encryption(cfg.LibraryFile.Encrypted) != want {
+			t.Errorf("%q: got %q, want %q", text, cfg.LibraryFile.Encrypted, want)
+		}
+	}
+}
+
 func TestInvalid(t *testing.T) {
 	const valid = "name: Test\ncompose: compose.yaml\n"
 	for text, want := range map[string]string{
-		"compose: compose.yaml":             "name is required",
-		"name: Test":                        "compose is required",
-		valid + "internt: true":             "internt",
-		valid + "disk_sync: none":           "disk_sync must be full or fsync",
-		valid + "frontend: web":             "must look like service:port",
-		valid + "identifier: app":           "not a bundle identifier",
-		valid + "secrets: ['A B']":          "not a valid variable name",
-		valid + "document: {extension: .x}": "document.extension",
+		"compose: compose.yaml":                   "name is required",
+		"name: Test":                              "compose is required",
+		valid + "internt: true":                   "internt",
+		valid + "disk_sync: none":                 "disk_sync must be full or fsync",
+		valid + "frontend: web":                   "must look like service:port",
+		valid + "identifier: app":                 "not a bundle identifier",
+		valid + "secrets: ['A B']":                "not a valid variable name",
+		valid + "libraryFile: {extension: .x}":    "libraryFile.extension",
+		valid + "libraryFile: {encrypted: maybe}": `must be true, false or "optional"`,
 	} {
 		if _, err := load(t, text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want %q", text, err, want)
@@ -48,13 +69,13 @@ func TestInvalid(t *testing.T) {
 }
 
 func TestTestIdentitySharesNothing(t *testing.T) {
-	cfg, err := load(t, "name: Photos\ncompose: compose.yaml\nidentifier: com.example.photos\ndocument: {extension: pics, type_name: Pictures}\n")
+	cfg, err := load(t, "name: Photos\ncompose: compose.yaml\nidentifier: com.example.photos\nlibraryFile: {extension: pics, type_name: Pictures}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	real := *cfg
 	cfg.UseTestIdentity()
-	if cfg.Name == real.Name || cfg.Identifier == real.Identifier || cfg.Document.Extension == real.Document.Extension || cfg.Document.TypeName == real.Document.TypeName {
+	if cfg.Name == real.Name || cfg.Identifier == real.Identifier || cfg.LibraryFile.Extension == real.LibraryFile.Extension || cfg.LibraryFile.TypeName == real.LibraryFile.TypeName {
 		t.Errorf("still shared: %+v", cfg)
 	}
 }

@@ -47,32 +47,47 @@ public actor ImageLibrary {
         let lock = try await FileLock.acquire(at: directory.appending(path: "prepare.lock"))
         defer { withExtendedLifetime(lock) {} }
 
-        let guestImage = Manifest.Image(reference: manifest.initImage, source: "system files")
-        let guestSystem = directory.appending(path: "system-\(manifest.initImage.suffix(16)).ext4")
-
+        let guestImage = Self.guestImage(manifest), guestSystem = guestSystem(manifest)
         var missing: [Manifest.Image] = []
         for image in manifest.images where try await !isReady(image) { missing.append(image) }
         if !FileManager.default.fileExists(atPath: guestSystem.path(percentEncoded: false)) { missing.append(guestImage) }
-
-        if !missing.isEmpty {
-            let layers = try await download(missing, progress: progress)
-            for image in missing {
-                try Task.checkCancellation()
-                progress(Progress(step: .unpacking, image: image.source))
-                let stored = try await store.pull(reference: image.reference, platform: .current)
-                if image.reference == guestImage.reference {
-                    try await unpackGuestSystem(stored, to: guestSystem)
-                } else {
-                    try await snapshots.unpack(stored)
-                }
-            }
-            try await content.delete(digests: layers)
-        }
+        try await fetch(missing, manifest, progress: progress)
 
         var images: [String: StoredImage] = [:]
         for image in manifest.images { images[image.reference] = try await store.get(reference: image.reference) }
         try await deleteUnused(keeping: images, guestSystem: guestSystem, guestImage: guestImage)
         return Prepared(guestSystem: guestSystem, images: images, snapshots: snapshots)
+    }
+
+    /// Only the framework's guest system, which is enough to format a disk.
+    func prepareGuestSystem(_ manifest: Manifest, progress: @escaping @Sendable (Progress) -> Void) async throws -> URL {
+        let lock = try await FileLock.acquire(at: directory.appending(path: "prepare.lock"))
+        defer { withExtendedLifetime(lock) {} }
+        let guestSystem = guestSystem(manifest)
+        if !FileManager.default.fileExists(atPath: guestSystem.path(percentEncoded: false)) {
+            try await fetch([Self.guestImage(manifest)], manifest, progress: progress)
+        }
+        return guestSystem
+    }
+
+    private static func guestImage(_ manifest: Manifest) -> Manifest.Image { .init(reference: manifest.initImage, source: "system files") }
+    private func guestSystem(_ manifest: Manifest) -> URL { directory.appending(path: "system-\(manifest.initImage.suffix(16)).ext4") }
+
+    /// Downloads and unpacks images.
+    private func fetch(_ missing: [Manifest.Image], _ manifest: Manifest, progress: @escaping @Sendable (Progress) -> Void) async throws {
+        guard !missing.isEmpty else { return }
+        let layers = try await download(missing, progress: progress)
+        for image in missing {
+            try Task.checkCancellation()
+            progress(Progress(step: .unpacking, image: image.source))
+            let stored = try await store.pull(reference: image.reference, platform: .current)
+            if image.reference == manifest.initImage {
+                try await unpackGuestSystem(stored, to: guestSystem(manifest))
+            } else {
+                try await snapshots.unpack(stored)
+            }
+        }
+        try await content.delete(digests: layers)
     }
 
     private func isReady(_ image: Manifest.Image) async throws -> Bool {

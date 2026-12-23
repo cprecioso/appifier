@@ -3,7 +3,7 @@ import WebKit
 
 @MainActor
 enum MainMenu {
-    static func make(appName: String) -> NSMenu {
+    static func make(appName: String, canEncrypt: Bool) -> NSMenu {
         let main = NSMenu()
         add(to: main, title: appName, items: [
             item("About \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
@@ -20,6 +20,7 @@ enum MainMenu {
             .separator(),
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
             item("Show Logs", #selector(LibraryWindowController.showLogs(_:))),
+        ] + (canEncrypt ? [item("Change Password…", #selector(LibraryDocument.changePassword(_:)))] : []) + [
             .separator(),
             item("Print…", #selector(BrowserViewController.printPage(_:)), "p"),
         ])

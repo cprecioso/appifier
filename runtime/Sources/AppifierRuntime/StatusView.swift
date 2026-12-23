@@ -1,3 +1,4 @@
+import AppKit
 import AppifierCore
 import SwiftUI
 
@@ -53,5 +54,34 @@ struct StatusView: View {
         } else {
             ProgressView().progressViewStyle(.linear).frame(width: 320)
         }
+    }
+}
+
+/// Shown while an encrypted document is made, which takes a few seconds.
+@MainActor
+final class ProgressWindowController: NSWindowController {
+    private let appName: String
+    private let host: NSHostingView<StatusView>
+
+    init(appName: String) {
+        self.appName = appName
+        host = NSHostingView(rootView: Self.view(appName, .starting(message: "Creating the library…", detail: "", fraction: nil)))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 280), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.title = appName
+        window.contentView = host
+        window.center()
+        super.init(window: window)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(_ state: LibrarySession.State) { host.rootView = Self.view(appName, state) }
+
+    private static func view(_ appName: String, _ state: LibrarySession.State) -> StatusView {
+        StatusView(appName: appName, state: state, retry: {}, showLogs: {})
     }
 }

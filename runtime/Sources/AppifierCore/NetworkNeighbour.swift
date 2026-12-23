@@ -12,11 +12,8 @@ public final class NetworkNeighbour: Sendable {
 
     static func boot(resources: AppResources, guestSystem: URL, internet: InternetAccess, scratch: URL) async throws -> NetworkNeighbour {
         let root = scratch.appending(path: "neighbour.ext4")
-        try ServicePod.makeToolsDisk(at: root, guestProgram: resources.guestProgram)
-        let manager = VZVirtualMachineManager(
-            kernel: Kernel(path: resources.kernel, platform: .linuxArm),
-            initialFilesystem: .block(format: "ext4", source: guestSystem.path(percentEncoded: false), destination: "/", options: ["ro"])
-        )
+        try ServicePod.makeToolsDisk(at: root, resources: resources)
+        let manager = ServicePod.manager(resources: resources, guestSystem: guestSystem)
         let interface = try internet.neighbour()
         let pod = try LinuxPod("neighbour-pod", vmm: manager, vm: VMResources(cpus: 1, memoryInBytes: 512 << 20)) { $0.interfaces = [interface] }
         try await pod.addContainer(container, rootfs: .block(format: "ext4", source: root.path(percentEncoded: false), destination: "/")) {

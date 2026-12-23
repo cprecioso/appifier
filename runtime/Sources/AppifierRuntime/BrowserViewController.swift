@@ -14,9 +14,7 @@ final class BrowserViewController: NSViewController {
     /// Where finished downloads went, newest last.
     private(set) var finishedDownloads: [URL] = []
 
-    convenience init(transport: any FrontendTransport, storeIdentifier: UUID, downloadsDirectory: URL, isInspectable: Bool) {
-        // Every document has its own cookies and storage.
-        let store = WKWebsiteDataStore(forIdentifier: storeIdentifier)
+    convenience init(transport: any FrontendTransport, store: WKWebsiteDataStore, downloadsDirectory: URL, isInspectable: Bool) {
         transport.configure(store)
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store

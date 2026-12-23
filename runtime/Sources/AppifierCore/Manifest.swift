@@ -10,11 +10,14 @@ public struct Manifest: Codable, Sendable {
     public var frontend: Frontend
     public var vm: VM
     public var diskSync: DiskSync
+    public var encryption: Encryption
     public var initImage: String
     public var secrets: [String]
     /// In start order.
     public var services: [Service]
     public var automation: Bool
+
+    public enum Encryption: String, Codable, Sendable { case never, optional, always }
 
     public struct App: Codable, Sendable {
         public var name: String

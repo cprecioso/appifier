@@ -77,7 +77,36 @@ final class AutomationServer {
         }
         switch request["command"] as? String {
         case "create":
-            try await (NSDocumentController.shared as? LibraryDocumentController)?.createLibrary(at: URL(filePath: argument("path")))
+            try await controller?.createLibrary(at: URL(filePath: argument("path")), password: request["password"] as? String)
+        case "open":
+            _ = try await controller?.openDocument(withContentsOf: URL(filePath: argument("path")), display: true)
+        case "new-panel":
+            // From the run loop, like a click: the dialog blocks its caller.
+            RunLoop.main.perform { [controller] in MainActor.assumeIsolated { controller?.newDocument(nil) } }
+        case "panel-open":
+            return controller?.panel?.isVisible == true ? controller?.panel?.windowNumber ?? 0 : 0
+        case "fill-panel":
+            return try fillPanel(request, to: URL(filePath: argument("path")))
+        case "dialog":
+            guard let dialog = PasswordDialog.current, dialog.window?.isVisible == true else { return NSNull() }
+            let problems = [dialog.problem, dialog.new.problem].filter { !$0.isHidden }.map(\.stringValue)
+            return ["message": dialog.message, "problem": problems.joined(), "busy": !dialog.accept.isEnabled] as [String: Any]
+        case "answer-dialog":
+            guard let dialog = PasswordDialog.current else { throw UserFacingError("no dialog") }
+            guard let password = request["password"] as? String else {
+                dialog.cancel.performClick(nil)
+                break
+            }
+            dialog.existing.stringValue = password
+            dialog.new.password.stringValue = password
+            dialog.new.repeated.stringValue = request["repeated"] as? String ?? password
+            dialog.accept.performClick(nil)
+        case "change-password":
+            document?.changePassword(nil)
+        case "show-logs":
+            document?.windowController?.showLogs(nil)
+        case "shown-logs":
+            return document?.windowController?.shownLogs ?? ""
         case "state":
             return await state(of: document)
         case "javascript":
@@ -107,6 +136,26 @@ final class AutomationServer {
         return true
     }
 
+    private var controller: LibraryDocumentController? { NSDocumentController.shared as? LibraryDocumentController }
+
+    /// Fills in the dialog for a new document and does what its button does. The
+    /// button itself belongs to macOS, in another process, so tests cannot press it.
+    private func fillPanel(_ request: [String: Any], to url: URL) throws -> Any {
+        guard let panel = controller?.panel, panel.isVisible else { throw UserFacingError("no dialog") }
+        let options = panel.accessoryView as? EncryptionOptionsView
+        if let options, let isEncrypted = request["encrypt"] as? Bool, isEncrypted != (options.checkbox.state == .on) { options.checkbox.performClick(nil) }
+        options?.fields.password.stringValue = request["password"] as? String ?? ""
+        options?.fields.repeated.stringValue = request["repeated"] as? String ?? request["password"] as? String ?? ""
+        do {
+            try options?.panel(panel, validate: url)
+        } catch {
+            return ["problem": "\(error)", "open": panel.isVisible] as [String: Any]
+        }
+        controller?.automatedURL = url
+        NSApp.stopModal(withCode: .OK)
+        return ["problem": ""]
+    }
+
     private func state(of document: LibraryDocument?) async -> [String: Any] {
         var result: [String: Any] = ["pid": getpid(), "windows": NSApp.windows.filter(\.isVisible).map(\.title)]
         guard let document, let session = document.session else {
@@ -127,7 +176,8 @@ final class AutomationServer {
         case .stopping: result["state"] = "stopping"
         case .stopped: result["state"] = "stopped"
         }
-        result["logs"] = session.logDirectory.path(percentEncoded: false)
+        result["logs"] = session.logDirectory?.path(percentEncoded: false) ?? NSNull()
+        result["encrypted"] = document.library?.isEncrypted ?? false
         result["services"] = await session.serviceStatuses.mapValues { status in
             ["phase": "\(status.phase)", "health": status.health.rawValue, "restarts": status.restarts] as [String: Any]
         }
@@ -145,12 +195,13 @@ final class AutomationServer {
     /// Draws the window, title bar included, without screen recording rights.
     private func screenshot(of document: LibraryDocument?, to file: URL) async throws {
         let controller = document?.windowController
-        let window = controller?.window ?? NSApp.windows.first { $0.isVisible }
+        let dialog = [self.controller?.panel?.accessoryView?.window, PasswordDialog.current?.window].compactMap(\.self).first { $0.isVisible }
+        let window = dialog ?? controller?.window ?? NSApp.windows.first { $0.isVisible }
         guard let frame = window?.contentView?.superview,
             let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds)
         else { throw UserFacingError("no window") }
         frame.cacheDisplay(in: frame.bounds, to: image)
-        if let webView = controller?.browser?.webView {
+        if dialog == nil, let webView = controller?.browser?.webView {
             // Web content is drawn by another process and has to be added.
             let page = try await webView.takeSnapshot(configuration: nil)
             NSGraphicsContext.saveGraphicsState()

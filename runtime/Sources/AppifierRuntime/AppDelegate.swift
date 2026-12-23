@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitOnTerminationSignal()
         if environment.manifest.automation {
             automation = AutomationServer()
+            // Nobody is there to answer the dialogs of macOS.
+            LibraryPackage.neverAskForKeychainAccess()
         }
     }
 
@@ -36,17 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// Called for documents that are opened in Finder.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls { open(url) }
-    }
-
     private func open(_ url: URL) {
-        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { [weak self] _, _, error in
-            guard let error else { return }
-            NSApp.presentError(error)
-            // Do not leave the user with an app without windows.
-            if self?.documents.isEmpty == true { self?.showWelcome() }
+        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
+            if let error, !error.isCancellation { NSApp.presentError(error) }
         }
     }
 
@@ -63,18 +57,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, willPresentError error: any Error) -> any Error {
-        automation?.record(alert: error as NSError)
+        // macOS does not show those.
+        if !error.isCancellation { automation?.record(alert: error as NSError) }
         return error
     }
 
     // MARK: Quitting
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    private var controller: LibraryDocumentController? { NSDocumentController.shared as? LibraryDocumentController }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        // macOS asks a moment after a password dialog has closed, too. By then there
+        // can be a new window.
+        controller?.isBusy != true && !sender.windows.contains { $0.isVisible && $0.canBecomeMain }
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let open = documents
-        guard !open.isEmpty else { return .terminateNow }
+        guard !open.isEmpty || controller?.isBusy == true else { return .terminateNow }
         Task {
+            await controller?.cancelCreation()
             await withTaskGroup(of: Void.self) { group in
                 for document in open { group.addTask { await document.shutDown() } }
             }

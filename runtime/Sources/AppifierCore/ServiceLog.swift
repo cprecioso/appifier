@@ -33,13 +33,34 @@ final class LineWriter: Writer {
     }
 }
 
-/// The log file of one service. The previous one is kept next to it.
+/// What one service prints.
 final class ServiceLog: Sendable {
+    private let recent = Mutex<[String]>([])
+    private let write: @Sendable (String) -> Void
+
+    /// `write` keeps a line for later.
+    init(write: @escaping @Sendable (String) -> Void) {
+        self.write = write
+    }
+
+    /// The last lines, to explain a failure.
+    var recentLines: [String] { recent.withLock { $0 } }
+
+    func append(_ line: String) {
+        recent.withLock { recent in
+            recent.append(line)
+            if recent.count > 200 { recent.removeFirst() }
+        }
+        write(line)
+    }
+}
+
+/// A log file on the Mac. The previous one is kept next to it.
+final class LogFile: Sendable {
     private static let maximumSize = 20_000_000
     private struct State {
         var file: FileHandle?
         var size = 0
-        var recent: [String] = []
     }
 
     private let url: URL
@@ -50,13 +71,8 @@ final class ServiceLog: Sendable {
         state.withLock { Self.startNewFile(&$0, at: url) }
     }
 
-    /// The last lines, to explain a failure.
-    var recentLines: [String] { state.withLock { $0.recent } }
-
     func append(_ line: String) {
         state.withLock { state in
-            state.recent.append(line)
-            if state.recent.count > 30 { state.recent.removeFirst() }
             let data = Data("\(line)\n".utf8)
             if state.size + data.count > Self.maximumSize { Self.startNewFile(&state, at: url) }
             try? state.file?.write(contentsOf: data)
@@ -73,4 +89,21 @@ final class ServiceLog: Sendable {
         state.file = try? FileHandle(forWritingTo: url)
         state.size = 0
     }
+}
+
+/// Sends the logs of an encrypted document back into the virtual machine, which
+/// keeps them on the document's own disk. On the Mac, anyone could read them.
+/// cmd/appifier-guest/logs.go is the other half.
+final class LibraryLogs: ReaderStream {
+    private let lines: AsyncStream<Data>
+    private let continuation: AsyncStream<Data>.Continuation
+
+    init() {
+        // Rather lose lines than fill the memory when the machine cannot keep up.
+        (lines, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(50_000))
+    }
+
+    func stream() -> AsyncStream<Data> { lines }
+    func append(_ line: String, of service: String) { continuation.yield(Data("\(service)\t\(line)\n".utf8)) }
+    func finish() { continuation.finish() }
 }
