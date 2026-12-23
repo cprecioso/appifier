@@ -63,7 +63,10 @@ func Translate(ctx context.Context, cfg *config.Config, resolve images.Resolver)
 		},
 		VM:       manifest.VM{CPUs: cfg.CPUs, MemoryMiB: cfg.MemoryMiB},
 		DiskSync: manifest.DiskSync(cfg.DiskSync),
-		Secrets:  append([]string{}, cfg.Secrets...),
+		Secrets:  []manifest.Secret{},
+	}
+	for _, secret := range cfg.Secrets {
+		m.Secrets = append(m.Secrets, manifest.Secret(secret))
 	}
 	for _, name := range order {
 		m.Services = append(m.Services, translateService(r, cfg, project, project.Services[name], resolved[name]))
@@ -173,7 +176,7 @@ func environment(cfg *config.Config, service types.ServiceConfig, image *images.
 			// ignore the shell, so there is nothing to pass.
 			continue
 		}
-		if slices.Contains(cfg.Secrets, name) {
+		if slices.ContainsFunc(cfg.Secrets, func(s config.Secret) bool { return s.Name == name }) {
 			result[name] = manifest.SecretPlaceholder(name)
 			continue
 		}

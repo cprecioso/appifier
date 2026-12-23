@@ -20,7 +20,7 @@ type Manifest struct {
 	InitImage string `json:"initImage"`
 	// Secrets are generated once per document. Their values replace
 	// SecretPlaceholder(name) wherever it appears in a service.
-	Secrets []string `json:"secrets"`
+	Secrets []Secret `json:"secrets"`
 	// Services are in start order.
 	Services []Service `json:"services"`
 	// Automation opens a control socket for automated tests. Never on by default.
@@ -152,6 +152,22 @@ type Tmpfs struct {
 	Target  string   `json:"target"`
 	Options []string `json:"options"`
 }
+
+// Secret is a value that is generated for every document.
+type Secret struct {
+	Name string     `json:"name"`
+	Kind SecretKind `json:"kind"`
+	// OlderDocuments is the value for documents from before the app had this
+	// secret. A random one if empty.
+	OlderDocuments string `json:"olderDocuments"`
+}
+
+type SecretKind string
+
+const (
+	SecretPassword SecretKind = "password"
+	SecretUsername SecretKind = "username"
+)
 
 // SecretPlaceholder stands in for a generated secret until a document exists.
 func SecretPlaceholder(name string) string { return "@@appifier-secret:" + name + "@@" }

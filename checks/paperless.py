@@ -8,6 +8,7 @@ The first run downloads the images.
 """
 
 import argparse
+import json
 import os
 import shutil
 import tempfile
@@ -67,10 +68,12 @@ def upload(app, word):
     )
 
 
-def check_signed_in(app, text):
+def check_signed_in(app, library, text):
+    with open(os.path.join(library, "Info.json")) as file:
+        username = json.load(file)["secrets"]["PAPERLESS_ADMIN_USER"]
     app.wait_for(lambda: "Dashboard" in text_on_page(app), "the dashboard", 60)
     user = app.javascript(SETTINGS)["user"]
-    check(user["username"] == "admin" and user["is_superuser"], text)
+    check(user["username"] == username and user["is_superuser"], f"{text}, as {username}")
 
 
 def check_updates_are_off(app):
@@ -128,7 +131,7 @@ def main():
         app.wait_until_running(900)
         check(os.path.isdir(library), "a new library was created and Paperless started")
         check(len(app.state()["windows"]) == 1, "the welcome window made way for the library")
-        check_signed_in(app, "the new library opened signed in, without a question")
+        check_signed_in(app, library, "the new library opened signed in, without a question")
         check_updates_are_off(app)
         check(app.vm_pids() != [], "found the virtual machine process")
         check_listeners(app)
@@ -160,7 +163,7 @@ def main():
 
         app.javascript("location.href = '/accounts/logout/'; return true")
         time.sleep(2)
-        check_signed_in(app, "logging out signs in again")
+        check_signed_in(app, library, "logging out signs in again")
 
         seconds = app.quit()
         check(True, f"quit after a clean shutdown of {seconds:.1f} s")
@@ -170,7 +173,7 @@ def main():
         app.wait_until_running()
         app.wait_for(lambda: has(app, "Zanzibar") and has(app, "Reykjavik"), "the documents")
         check(True, "reopened with both documents")
-        check_signed_in(app, "still signed in")
+        check_signed_in(app, library, "still signed in")
         check(download(app, first) == original, "the first document is still identical")
 
         upload(app, "Valparaiso")
@@ -190,7 +193,7 @@ def main():
 
         app = App(options.app, {"APPIFIER_FIREWALL": "offline"}).launch(library)
         app.wait_until_running()
-        check_signed_in(app, "opens signed in when the services cannot reach any network")
+        check_signed_in(app, library, "opens signed in when the services cannot reach any network")
         upload(app, "Montevideo")
         check(has(app, "Montevideo"), "a document can be added then too")
     finally:

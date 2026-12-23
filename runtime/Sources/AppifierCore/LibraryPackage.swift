@@ -51,7 +51,7 @@ public final class LibraryPackage: Sendable {
                 app: manifest.app.identifier,
                 id: UUID(),
                 created: .now,
-                secrets: Dictionary(uniqueKeysWithValues: manifest.secrets.map { ($0, randomSecret()) }),
+                secrets: Dictionary(uniqueKeysWithValues: manifest.secrets.map { ($0.name, random($0.kind)) }),
                 images: [:]
             )
             try write(info, in: staged)
@@ -84,9 +84,9 @@ public final class LibraryPackage: Sendable {
             throw UserFacingError("“\(name)” is already open.", detail: "Another copy of \(manifest.app.name) is using it. Close it there first.")
         }
         // A newer build of the app can need secrets that older documents do not have.
-        let missing = manifest.secrets.filter { info.secrets[$0] == nil }
+        let missing = manifest.secrets.filter { info.secrets[$0.name] == nil }
         if !missing.isEmpty {
-            for name in missing { info.secrets[name] = randomSecret() }
+            for secret in missing { info.secrets[secret.name] = secret.olderDocuments.isEmpty ? random(secret.kind) : secret.olderDocuments }
             do {
                 try write(info, in: url)
             } catch {
@@ -137,6 +137,14 @@ public final class LibraryPackage: Sendable {
         let file = infoFile(in: url)
         try encoder.encode(info).write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path(percentEncoded: false))
+    }
+
+    private static func random(_ kind: Manifest.Secret.Kind) -> String {
+        switch kind {
+        case .password: randomSecret()
+        // Without vowels, so that it never spells a word, and without 0 and 1.
+        case .username: "user-" + String((0..<6).map { _ in "bcdfghjkmnpqrstvwxz23456789".randomElement()! })
+        }
     }
 
     /// 256 bits, in characters that are safe in URLs and configuration files.

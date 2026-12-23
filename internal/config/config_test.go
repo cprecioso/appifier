@@ -32,14 +32,16 @@ func TestDefaults(t *testing.T) {
 func TestInvalid(t *testing.T) {
 	const valid = "name: Test\ncompose: compose.yaml\n"
 	for text, want := range map[string]string{
-		"compose: compose.yaml":             "name is required",
-		"name: Test":                        "compose is required",
-		valid + "internt: true":             "internt",
-		valid + "disk_sync: none":           "disk_sync must be full or fsync",
-		valid + "frontend: web":             "must look like service:port",
-		valid + "identifier: app":           "not a bundle identifier",
-		valid + "secrets: ['A B']":          "not a valid variable name",
-		valid + "document: {extension: .x}": "document.extension",
+		"compose: compose.yaml":                      "name is required",
+		"name: Test":                                 "compose is required",
+		valid + "internt: true":                      "internt",
+		valid + "disk_sync: none":                    "disk_sync must be full or fsync",
+		valid + "frontend: web":                      "must look like service:port",
+		valid + "identifier: app":                    "not a bundle identifier",
+		valid + "secrets: ['A B']":                   "not a valid variable name",
+		valid + "secrets: [{name: A, kind: key}]":    "must be password or username",
+		valid + "secrets: [{name: A, older: admin}]": "older",
+		valid + "document: {extension: .x}":          "document.extension",
 	} {
 		if _, err := load(t, text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want %q", text, err, want)

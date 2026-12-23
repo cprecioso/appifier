@@ -214,16 +214,16 @@ func checkSecrets(r *report, cfg *config.Config, m *manifest.Manifest) {
 			}
 		}
 		for _, secret := range cfg.Secrets {
-			placeholder := manifest.SecretPlaceholder(secret)
+			placeholder := manifest.SecretPlaceholder(secret.Name)
 			contains := func(text string) bool { return strings.Contains(text, placeholder) }
 			if slices.ContainsFunc(service.Arguments, contains) || slices.ContainsFunc(slices.Collect(maps.Values(service.Environment)), contains) {
-				used[secret] = true
+				used[secret.Name] = true
 			}
 		}
 	}
 	for _, secret := range cfg.Secrets {
-		if !used[secret] {
-			r.refuse("", "secret %s is not used by any service", secret)
+		if !used[secret.Name] {
+			r.refuse("", "secret %s is not used by any service", secret.Name)
 		}
 	}
 }

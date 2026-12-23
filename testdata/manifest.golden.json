@@ -18,8 +18,21 @@
   "diskSync": "full",
   "initImage": "",
   "secrets": [
-    "PAPERLESS_SECRET_KEY",
-    "PAPERLESS_ADMIN_PASSWORD"
+    {
+      "name": "PAPERLESS_SECRET_KEY",
+      "kind": "password",
+      "olderDocuments": ""
+    },
+    {
+      "name": "PAPERLESS_ADMIN_PASSWORD",
+      "kind": "password",
+      "olderDocuments": ""
+    },
+    {
+      "name": "PAPERLESS_ADMIN_USER",
+      "kind": "username",
+      "olderDocuments": "admin"
+    }
   ],
   "services": [
     {
@@ -120,8 +133,8 @@
       ],
       "environment": {
         "PAPERLESS_ADMIN_PASSWORD": "@@appifier-secret:PAPERLESS_ADMIN_PASSWORD@@",
-        "PAPERLESS_ADMIN_USER": "admin",
-        "PAPERLESS_AUTO_LOGIN_USERNAME": "admin",
+        "PAPERLESS_ADMIN_USER": "@@appifier-secret:PAPERLESS_ADMIN_USER@@",
+        "PAPERLESS_AUTO_LOGIN_USERNAME": "@@appifier-secret:PAPERLESS_ADMIN_USER@@",
         "PAPERLESS_DBENGINE": "postgresql",
         "PAPERLESS_DBHOST": "db",
         "PAPERLESS_ENABLE_UPDATE_CHECK": "false",

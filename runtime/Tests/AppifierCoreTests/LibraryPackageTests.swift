@@ -30,16 +30,23 @@ import Testing
         #expect(secrets.count == 2)
         #expect(secrets.allSatisfy { $0.count == 64 })
         #expect(secrets[0] != secrets[1])
+        let users = [first, second].compactMap { $0.info.secrets["PAPERLESS_ADMIN_USER"] }
+        #expect(users.count == 2 && users[0] != users[1])
+        #expect(users.allSatisfy { $0.wholeMatch(of: /user-[a-z2-9]{6}/) != nil })
     }
 
     @Test func olderDocumentsGetNewSecrets() throws {
         let url = try create("a.lib")
         var newer = resources.manifest
-        newer.secrets.append("NEW_PASSWORD")
+        newer.secrets += [
+            .init(name: "NEW_PASSWORD", kind: .password, olderDocuments: ""),
+            .init(name: "NEW_USER", kind: .username, olderDocuments: "admin"),
+        ]
         let before = try LibraryPackage.open(at: url, manifest: resources.manifest).info.secrets
         let after = try LibraryPackage.open(at: url, manifest: newer).info.secrets
         #expect(after["NEW_PASSWORD"]?.count == 64)
-        #expect(after.filter { $0.key != "NEW_PASSWORD" } == before)
+        #expect(after["NEW_USER"] == "admin")
+        #expect(after.filter { !$0.key.hasPrefix("NEW_") } == before)
         #expect(try LibraryPackage.open(at: url, manifest: newer).info.secrets == after)
     }
 

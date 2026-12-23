@@ -36,7 +36,7 @@ type Config struct {
 	// Secrets are variable names. Each document gets its own random value,
 	// which replaces that environment variable in every service that sets it and
 	// is available to the compose file as ${NAME}.
-	Secrets  []string `yaml:"secrets"`
+	Secrets  []Secret `yaml:"secrets"`
 	DiskSync string   `yaml:"disk_sync"`
 	// DiskGiB is the most a document can hold. It takes no space until it is used,
 	// but cannot change later.
@@ -50,6 +50,26 @@ type Config struct {
 type Document struct {
 	Extension string `yaml:"extension"`
 	TypeName  string `yaml:"type_name"`
+}
+
+// Secret is only a name in most files, or a mapping with these settings.
+type Secret struct {
+	Name string `yaml:"name"`
+	// Kind is password (the default) or username, which is short and readable.
+	Kind manifest.SecretKind `yaml:"kind"`
+	// OlderDocuments is the value for documents that were made before the app had
+	// this secret. Without it, they get a random one too.
+	OlderDocuments string `yaml:"older_documents"`
+}
+
+func (s *Secret) UnmarshalYAML(node *yaml.Node) error {
+	s.Kind = manifest.SecretPassword
+	if node.Kind == yaml.ScalarNode {
+		s.Name = node.Value
+		return nil
+	}
+	type plain Secret // Without this method.
+	return node.Load((*plain)(s), yaml.WithKnownFields())
 }
 
 // StringList accepts a single string or a list.
@@ -137,8 +157,9 @@ func (c *Config) validate() error {
 	check(c.DiskGiB >= 1 && c.DiskGiB <= 4096, "disk_gib must be between 1 and 4096")
 	check(c.MemoryMiB >= 256, "memory_mib must be at least 256")
 	check(c.CPUs >= 1, "cpus must be at least 1")
-	for _, name := range c.Secrets {
-		check(variablePattern.MatchString(name), "secret %q is not a valid variable name", name)
+	for _, secret := range c.Secrets {
+		check(variablePattern.MatchString(secret.Name), "secret %q is not a valid variable name", secret.Name)
+		check(secret.Kind == manifest.SecretPassword || secret.Kind == manifest.SecretUsername, "the kind of secret %s must be password or username, not %q", secret.Name, secret.Kind)
 	}
 	if c.Frontend != "" {
 		_, _, err := c.FrontendTarget()
