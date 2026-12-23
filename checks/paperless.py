@@ -94,7 +94,8 @@ def has(app, word):
 def download(app, identifier):
     before = len(app.state()["downloads"])
     button = "[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Download' && !b.disabled)"
-    go_to(app, f"/documents/{identifier}", button)
+    # The button is there before the document is, and then asks for nothing.
+    go_to(app, f"/documents/{identifier}", f"document.querySelector('pngx-input-text input')?.value && {button}")
     app.javascript(f"({button}).click(); return true")
     path = app.wait_for(lambda: app.state()["downloads"][before:], "the download", 30)[0]
     try:
