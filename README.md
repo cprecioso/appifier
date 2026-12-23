@@ -65,7 +65,7 @@ Encryption covers everything in the document: files, databases, generated secret
 - It protects against reading, not against tampering: changes to the encrypted disk are not noticed. Anyone can see how much is stored.
 - Files you download from the page are normal files, outside the document.
 - Cookies and local storage of the page are kept in the document. IndexedDB, the web cache and logins that end with the session are gone when it closes.
-- Without a signing identity, macOS takes every new build for a different app. It then asks to allow access to the Keychain, or the app asks for the password again. `./appifier build --sign <identity>` avoids that.
+- Without a signing identity, macOS takes every new build for a different app. It then asks to allow access to the Keychain, or the app asks for the password again. To avoid that, always build with the same identity, such as the one that Xcode makes for you: `./appifier build --sign "Apple Development" <config>`.
 
 To get at the data without the app, open `Key.age` in the document with [age](https://age-encryption.org) and the password. [disk.go](cmd/appifier-guest/disk.go) says how the disk is encrypted.
 
@@ -75,7 +75,7 @@ Apps contain the Linux kernel and `mke2fs`, which are under the GPL. Whoever giv
 
 ## Known limits
 
-- Apps are signed for this Mac only, unless you use `--sign`. They are not notarized.
+- Apps are made for the Mac that builds them. They are not notarized, so other Macs block a downloaded one until the user allows it, also with `--sign`.
 - All services share one network, so two of them cannot use the same port. Conflicts that neither the compose file nor the image declares are not detected.
 - Not supported: building images, Intel-only images, mounts from outside the compose folder, existing configuration files as mounts, compose `configs` and `secrets`, extra capabilities, devices, host networking, the Docker socket.
 - Folders such as `./consume` live inside the document and cannot be opened from Finder.
@@ -92,7 +92,7 @@ make test
 
 ./appifier build --automation --output build/check checks/fixture/appifier.yaml
 checks/crash_safety.py "build/check/Appifier Check.app"   # crash safety and ports
-checks/encryption.py "build/check/Appifier Check.app"     # encrypted documents; needs the age tool
+checks/encryption.py "build/check/Appifier Check.app"     # encrypted documents; needs the age tool; --sign <identity> for a signed app
 checks/moving.py "build/check/Appifier Check.app"         # moving, copying and deleting documents; also with --encrypted
 checks/network.py "build/check/Appifier Check.app"        # the firewall, being offline, several apps at once
 

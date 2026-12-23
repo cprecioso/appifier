@@ -2,7 +2,7 @@
 """Checks encrypted libraries with a small app (see fixture/).
 
     ./appifier build --automation --output build/check checks/fixture/appifier.yaml
-    checks/encryption.py "build/check/Appifier Check.app" [--age <age tool>] [--screenshots <folder>]
+    checks/encryption.py "build/check/Appifier Check.app" [--age <age tool>] [--screenshots <folder>] [--sign <identity>]
 
 Everything runs in temporary libraries. Their Keychain entries are removed again.
 """
@@ -78,6 +78,7 @@ def main():
     parser.add_argument("app")
     parser.add_argument("--age", default="age")
     parser.add_argument("--screenshots")
+    parser.add_argument("--sign", default="-", help="the identity that the app was signed with")
     options = parser.parse_args()
     folder = tempfile.mkdtemp(prefix="appifier-check-")
     entries = []
@@ -214,16 +215,17 @@ def main():
         app.quit()
         check(digest(disk) == before, "and never formatted or changed")
 
-        # A new build of the app without a signing identity.
+        # A new build of the app.
         rebuilt = os.path.join(folder, "rebuilt", os.path.basename(app.bundle))
         shutil.copytree(app.bundle, rebuilt)
         with open(os.path.join(rebuilt, "Contents/Resources/manifest.json"), "a") as file:
             file.write("\n")
-        subprocess.run(["codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements,flags", rebuilt], check=True, capture_output=True)
+        subprocess.run(["codesign", "--force", "--sign", options.sign, "--preserve-metadata=entitlements,flags", rebuilt], check=True, capture_output=True)
         app = App(rebuilt).launch(secret)
-        check(app.answer_password(SECOND) is None, "when macOS keeps the key from a rebuilt app, the password still works")
+        if options.sign == "-":
+            check(app.answer_password(SECOND) is None, "when macOS keeps the key from a rebuilt app, the password still works")
         app.wait_until_running()
-        check("Zanzibar" in words(app), "with all data")
+        check(app.send("dialog") is None and "Zanzibar" in words(app), "the rebuilt app opens the library" + (" without a question" if options.sign != "-" else ""))
         app.quit()
         subprocess.run([LSREGISTER, "-u", rebuilt], capture_output=True)
     finally:
