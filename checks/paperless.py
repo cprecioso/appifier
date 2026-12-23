@@ -2,7 +2,7 @@
 """End-to-end check of a real Paperless app, driven through its own window.
 
     ./appifier build --automation --output build/check examples/paperless/appifier.yaml
-    checks/paperless.py "build/check/Paperless Check.app" [--keep <folder>]
+    checks/paperless.py "build/check/Paperless Check.app" [--encrypted] [--keep <folder>]
 
 The first run downloads the images.
 """
@@ -13,6 +13,7 @@ import shutil
 import tempfile
 import time
 
+import leaks
 from appdriver import App
 
 # Draws a page of text, so that only OCR can find the words, and gives it to the
@@ -28,6 +29,8 @@ const input = document.querySelector('input[type=file]'); input.files = files.fi
 window.sameDocument = true;
 input.dispatchEvent(new Event('change', {bubbles: true})); return true
 """
+
+PASSWORD = "correct horse battery"
 
 DOCUMENTS = "return (await (await fetch('/api/documents/?ordering=id')).json()).results.map(d => ({id: d.id, title: d.title, content: d.content}))"
 
@@ -105,6 +108,18 @@ def download(app, identifier):
         os.remove(path)
 
 
+def search_leaks(app, folder, needles, encrypted, when):
+    """Looks for the first document and the secrets outside the virtual machine. In
+    an unencrypted library they have to turn up, or the search is no good."""
+    found, size = leaks.search(needles, leaks.places(app, folder), START)
+    if encrypted:
+        check(not found, f"while {when}: no text, document, secret or key in {size >> 20} MB of files {found or ''}")
+        log = leaks.system_log(app, START)
+        check(not [name for name, needle in needles.items() if needle in log], f"nor in {len(log) >> 10} kB of the system log")
+    else:
+        check(set(found) == set(needles), f"while {when}: all of {', '.join(needles)} can be read, as expected")
+
+
 def check_listeners(app):
     port = app.state()["port"]
     listeners = app.listeners()
@@ -115,6 +130,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app")
     parser.add_argument("--keep", help="folder for the library and screenshots, kept afterwards")
+    parser.add_argument("--encrypted", action="store_true", help="use an encrypted library")
+    parser.add_argument("--age", default="age", help="the age tool, for --encrypted")
     options = parser.parse_args()
     folder = os.path.abspath(options.keep or tempfile.mkdtemp(prefix="appifier-check-"))
     os.makedirs(folder, exist_ok=True)
@@ -124,7 +141,7 @@ def main():
     app = App(options.app).launch()
     try:
         screenshot("welcome")
-        app.send("create", path=library)
+        app.send("create", path=library, password=PASSWORD if options.encrypted else None)
         app.wait_until_running(900)
         check(os.path.isdir(library), "a new library was created and Paperless started")
         check(len(app.state()["windows"]) == 1, "the welcome window made way for the library")
@@ -144,6 +161,15 @@ def main():
         original = download(app, first)
         check(len(original) > 1000, f"downloaded the document ({len(original)} bytes)")
         screenshot("document")
+
+        environment = app.send("run", service="webserver", arguments=["printenv", "PAPERLESS_SECRET_KEY", "PAPERLESS_DBPASS"])["output"].split()
+        middle = len(original) // 2
+        needles = {"text": b"Invoice from Zanzibar", "document": original[middle : middle + 64], "secret key": environment[0].encode()}
+        if options.encrypted:
+            key = leaks.library_key(library, PASSWORD, options.age)
+            needles |= {"password": PASSWORD.encode()} | leaks.spellings("library key", key) | leaks.spellings("disk key", leaks.disk_key(key))
+        app.send("run", service="webserver", arguments=["sync"])
+        search_leaks(app, folder, needles, options.encrypted, "open")
 
         alert = App(options.app).alert_after_opening(library)
         check("already open" in alert, "a second open is refused: " + alert.replace("\n", " "))
@@ -165,6 +191,7 @@ def main():
         seconds = app.quit()
         check(True, f"quit after a clean shutdown of {seconds:.1f} s")
         check(app.vm_pids() == [], "no virtual machine is left")
+        search_leaks(app, folder, needles, options.encrypted, "closed")
 
         app = App(options.app).launch(library)
         app.wait_until_running()
@@ -196,6 +223,8 @@ def main():
     finally:
         if app.is_alive():
             app.quit()
+        if options.encrypted and os.path.exists(library):
+            leaks.forget(leaks.keychain_entry(app, library))
         if not options.keep:
             shutil.rmtree(folder)
     print("All checks passed.")

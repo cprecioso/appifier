@@ -16,6 +16,7 @@ import shutil
 import tempfile
 import time
 
+import leaks
 from appdriver import App, AppError
 
 PASSWORD = "only-for-this-check"
@@ -165,6 +166,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("example", choices=["memos", "karakeep", "immich"])
     parser.add_argument("app")
+    parser.add_argument("--encrypted", action="store_true", help="use an encrypted library, although the example does not offer it")
     parser.add_argument("--keep", help="folder for the library and screenshots, kept afterwards")
     options = parser.parse_args()
     example = {"memos": Memos, "karakeep": Karakeep, "immich": Immich}[options.example]()
@@ -176,7 +178,7 @@ def main():
     page = Page(app)
     screenshot = lambda name: app.send("screenshot", path=os.path.join(folder, f"{options.example}-{name}.png"))
     try:
-        app.send("create", path=library)
+        app.send("create", path=library, password="correct horse battery" if options.encrypted else None)
         app.wait_until_running(900)
         step("ok: started")
         example.sign_up(page)
@@ -221,6 +223,8 @@ def main():
     finally:
         if app.is_alive():
             app.quit()
+        if options.encrypted and os.path.exists(library):
+            leaks.forget(leaks.keychain_entry(app, library))
         if not options.keep:
             shutil.rmtree(folder)
     print("All checks passed.")

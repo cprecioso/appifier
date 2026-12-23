@@ -21,6 +21,7 @@ import shutil
 import socket
 import tempfile
 
+import leaks
 from appdriver import App
 
 GET_OUT = r'''timeout 10 bash -c 'exec 3<>/dev/tcp/example.com/80; printf "HEAD / HTTP/1.0\r\nHost: example.com\r\n\r\n" >&3; head -1 <&3' 2>&1'''
@@ -71,7 +72,7 @@ def check_firewall(options, library):
         app = App(options.app, {"APPIFIER_FIREWALL": firewall}).launch(None if firewall == "off" else library)
         try:
             if firewall == "off":
-                app.send("create", path=library)
+                app.send("create", path=library, password=options.password)
             app.wait_until_running(600)
             hosts = addresses(app)
             targets = [f"{host}:{port}" for host in hosts for port in (3000, 5432)]
@@ -142,6 +143,7 @@ def main():
     parser.add_argument("app")
     parser.add_argument("--with", dest="other", help="another app to open at the same time")
     parser.add_argument("--from-mac", action="store_true")
+    parser.add_argument("--encrypted", dest="password", action="store_const", const="correct horse battery", help="use an encrypted library")
     options = parser.parse_args()
     folder = tempfile.mkdtemp(prefix="appifier-check-")
     library = os.path.join(folder, "First.appifierlibcheck")
@@ -150,6 +152,8 @@ def main():
         check_failures(options, library)
         check_several(options, library, folder)
     finally:
+        if options.password:
+            leaks.forget(leaks.keychain_entry(App(options.app), library))
         shutil.rmtree(folder)
     print("All checks passed.")
 

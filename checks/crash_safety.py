@@ -2,7 +2,7 @@
 """Checks crash safety and exposed ports with a small app (see fixture/).
 
     ./appifier build --automation --output build/check checks/fixture/appifier.yaml
-    checks/crash_safety.py "build/check/Appifier Check.app" [--rounds 6]
+    checks/crash_safety.py "build/check/Appifier Check.app" [--rounds 6] [--encrypted]
 
 Each round writes to PostgreSQL as fast as it can, kills the app and its virtual
 machine with SIGKILL, and then expects every write that was confirmed before.
@@ -19,6 +19,7 @@ import shutil
 import tempfile
 import time
 
+import leaks
 from appdriver import App
 
 # Four writers that confirm each row only after the database has.
@@ -64,13 +65,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app")
     parser.add_argument("--rounds", type=int, default=6)
+    parser.add_argument("--encrypted", action="store_true", help="use an encrypted library")
     options = parser.parse_args()
     folder = tempfile.mkdtemp(prefix="appifier-check-")
     library = os.path.join(folder, "Crash.appifierlibcheck")
     app = App(options.app).launch()
     try:
-        app.send("create", path=library)
+        app.send("create", path=library, password="correct horse battery" if options.encrypted else None)
         app.wait_until_running(600)
+        check(app.state()["encrypted"] == options.encrypted, "the library is encrypted" if options.encrypted else "the library is not encrypted")
         check(app.state()["services"]["schema"]["phase"] == "finished(code: 0)", "services started in order, after a health check and a one-time job")
         check_ports(app)
         owner = shell(app, "stat -c %U /var/lib/postgresql/18/docker; ps -o user= -C postgres 2>/dev/null | sort -u; touch /inbox/kept; sync")
@@ -96,12 +99,14 @@ def main():
         query(app, "select count(*), sum(length(body)) from entries")
         check(True, f"the database is consistent after {options.rounds} kills and {total} confirmed writes")
         check("kept" in shell(app, "ls /inbox"), "the folder ./inbox is kept in the document")
-        errors = shell(app, "cat /sys/fs/ext4/vdc/errors_count /sys/fs/ext4/vd*/errors_count 2>/dev/null").split()
+        errors = shell(app, "cat /sys/fs/ext4/vd*/errors_count /sys/fs/ext4/dm-*/errors_count 2>/dev/null").split()
         check(set(errors) == {"0"}, "the file system has no errors")
         app.quit()
     finally:
         if app.is_alive():
             app.quit()
+        if options.encrypted:
+            leaks.forget(leaks.keychain_entry(app, library))
         shutil.rmtree(folder)
     print("All checks passed.")
 

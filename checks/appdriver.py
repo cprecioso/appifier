@@ -46,6 +46,7 @@ class App:
                 if time.time() > deadline:
                     raise AppError("the app did not start")
                 time.sleep(0.1)
+        connection.settimeout(120)
         self.connection = connection.makefile("rw")
         self.pid = self.state()["pid"]
         return self
@@ -70,7 +71,12 @@ class App:
     def send(self, command, **arguments):
         self.connection.write(json.dumps({"command": command, **arguments}) + "\n")
         self.connection.flush()
-        line = self.connection.readline()
+        try:
+            line = self.connection.readline()
+        except TimeoutError:
+            # Usually an alert, which stops everything else.
+            alert = self.socket_path + ".alert"
+            raise SystemExit("The app does not answer. " + (open(alert).read() if os.path.exists(alert) else ""))
         if not line:
             raise AppError("the app went away")
         answer = json.loads(line)
@@ -124,6 +130,16 @@ class App:
             return state["state"] == "running" and state
 
         return self.wait_for(running, "the services", timeout)
+
+    def answer_password(self, password, repeated=None):
+        """Answers the password dialog. Returns what is wrong, or None once it is gone."""
+        self.wait_for(lambda: self.send("dialog"), "the password dialog", 20)
+        self.send("answer-dialog", password=password, repeated=repeated or password)
+        dialog = self.wait_for(lambda: (self.send("dialog") or {"problem": None, "busy": False}), "an answer", 20)
+        while dialog["busy"]:
+            time.sleep(0.1)
+            dialog = self.send("dialog") or {"problem": None, "busy": False}
+        return dialog["problem"]
 
     def listeners(self):
         """TCP listeners of the app and of the virtual machine process it uses."""
