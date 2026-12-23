@@ -101,6 +101,14 @@ final class AutomationServer {
             dialog.new.password.stringValue = password
             dialog.new.repeated.stringValue = request["repeated"] as? String ?? password
             dialog.accept.performClick(nil)
+        case "recent":
+            return NSDocumentController.shared.recentDocumentURLs.map { $0.path(percentEncoded: false) }
+        case "dismiss-sheet":
+            // Presses the first button.
+            guard let sheet = document?.windowController?.window?.attachedSheet else { throw UserFacingError("no sheet") }
+            sheet.sheetParent?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        case "restart":
+            await document?.session?.restart()
         case "change-password":
             document?.changePassword(nil)
         case "show-logs":
@@ -176,6 +184,8 @@ final class AutomationServer {
         case .stopping: result["state"] = "stopping"
         case .stopped: result["state"] = "stopped"
         }
+        result["path"] = document.fileURL?.path(percentEncoded: false) ?? ""
+        result["proxy"] = document.windowController?.window?.representedURL?.path(percentEncoded: false) ?? ""
         result["logs"] = session.logDirectory?.path(percentEncoded: false) ?? NSNull()
         result["encrypted"] = document.library?.isEncrypted ?? false
         result["services"] = await session.serviceStatuses.mapValues { status in

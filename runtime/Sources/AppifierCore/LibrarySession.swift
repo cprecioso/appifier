@@ -202,6 +202,14 @@ public actor LibrarySession {
     /// For automated tests only.
     public func crash(service: String) async throws { try await pod?.crash(service) }
 
+    /// For automated tests only: as if the virtual machine had failed, and the user
+    /// tries again.
+    public func restart() async {
+        guard !isStopping, work == nil else { return }
+        await tearDown()
+        start()
+    }
+
     /// For automated tests only. See `NetworkNeighbour`.
     public func neighbour() async throws -> NetworkNeighbour {
         guard let pod, let scratch else { throw UserFacingError("The library is not running.") }

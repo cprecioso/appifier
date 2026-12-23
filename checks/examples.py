@@ -206,12 +206,15 @@ def main():
             step("ok: every service with a restart policy came back after a crash")
 
         step(f"ok: quit in {app.quit():.1f} s")
+        old, library = library, os.path.join(folder, "moved", f"renamed.{example.extension}")
+        os.makedirs(os.path.dirname(library), exist_ok=True)
+        os.rename(old, library)
         app = App(options.app).launch(library)
         page = Page(app)
         app.wait_until_running()
         example.verify(page)
         screenshot("reopened")
-        step("ok: reopened, still logged in, with everything there")
+        step("ok: renamed, moved and reopened, still logged in, with everything there")
         step(f"ok: quit in {app.quit():.1f} s")
 
         app = App(options.app, {"APPIFIER_FIREWALL": "offline"}).launch(library)

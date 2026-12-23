@@ -100,8 +100,8 @@ final class LibraryDocumentController: NSDocumentController {
         let (key, isRemembered) = try await creation.value
         if creation.isCancelled { throw CancellationError() }
         if let key { keys[url] = key }
-        try await openDocument(withContentsOf: url, display: true)
-        if key != nil, !isRemembered { sayNotRemembered(url) }
+        let (document, _) = try await openDocument(withContentsOf: url, display: true)
+        if key != nil, !isRemembered { sayNotRemembered(document) }
     }
 
     /// Lets go of a document that is being made, so that no half of it stays behind.
@@ -144,10 +144,11 @@ final class LibraryDocumentController: NSDocumentController {
         }
         Task {
             do {
-                let isRemembered = try await unlock(url)
-                openUnlocked(url, display: displayDocument) { [self] document, wasOpen, error in
+                let (current, isRemembered) = try await unlock(url)
+                openUnlocked(current, display: displayDocument) { [self] document, wasOpen, error in
+                    keys[current] = nil
                     finish(document, wasOpen, error)
-                    if document != nil, !isRemembered { sayNotRemembered(url) }
+                    if let document, !isRemembered { sayNotRemembered(document) }
                 }
             } catch {
                 finish(nil, false, error)
@@ -159,22 +160,26 @@ final class LibraryDocumentController: NSDocumentController {
         super.openDocument(withContentsOf: url, display: display, completionHandler: completionHandler)
     }
 
-    /// Returns false when macOS did not let the app save the key for next time.
-    private func unlock(_ url: URL) async throws -> Bool {
-        guard let lock = try LibraryPackage.Lock(url: url, manifest: environment.manifest) else { return true }
+    /// Returns where the document is now, because it can be moved while the dialog is
+    /// open, and false when macOS did not let the app save the key for next time.
+    private func unlock(_ url: URL) async throws -> (URL, Bool) {
+        guard let lock = try LibraryPackage.Lock(url: url, manifest: environment.manifest) else { return (url, true) }
         if case .found(let key) = await lock.findKey() {
             keys[url] = key
-            return true
+            return (url, true)
         }
         let dialog = PasswordDialog(
             .existing, title: "Enter the password for “\(lock.name)”.", message: "This Mac will remember it.", button: "Open")
         let isOpen = await dialog.run { [self] password in keys[url] = try await lock.key(password: password) }
         guard isOpen, let key = keys[url] else { throw CocoaError(.userCancelled) }
-        return await lock.remember(key)
+        let isRemembered = await lock.remember(key), current = lock.isAt(url) ? url : lock.url ?? url
+        keys[url] = nil
+        keys[current] = key
+        return (current, isRemembered)
     }
 
-    private func sayNotRemembered(_ url: URL) {
-        guard let window = document(for: url)?.windowControllers.first?.window else { return }
+    private func sayNotRemembered(_ document: NSDocument) {
+        guard let window = document.windowControllers.first?.window else { return }
         let alert = NSAlert()
         alert.messageText = "This Mac could not save the key of this library."
         alert.informativeText = "It will ask for the password again next time."

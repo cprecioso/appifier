@@ -6,8 +6,16 @@ final class FileLock: Sendable {
     private let descriptor: Int32
 
     /// Returns nil when someone else holds the lock.
-    init?(at url: URL) throws {
-        descriptor = open(url.path(percentEncoded: false), O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    convenience init?(at url: URL) throws {
+        try self.init(open(url.path(percentEncoded: false), O_CREAT | O_RDWR | O_CLOEXEC, 0o600))
+    }
+
+    convenience init?(_ name: String, in folder: OpenFolder) throws {
+        try self.init(folder.open(name, O_CREAT | O_RDWR))
+    }
+
+    private init?(_ descriptor: Int32) throws {
+        self.descriptor = descriptor
         guard descriptor >= 0 else { throw POSIXError.current }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             let error = POSIXError.current

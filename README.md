@@ -75,7 +75,8 @@ Apps contain the Linux kernel and `mke2fs`, which are under the GPL. Whoever giv
 - All services share one network, so two of them cannot use the same port. Conflicts that neither the compose file nor the image declares are not detected.
 - Not supported: building images, Intel-only images, mounts from outside the compose folder, existing configuration files as mounts, compose `configs` and `secrets`, extra capabilities, devices, host networking, the Docker socket.
 - Folders such as `./consume` live inside the document and cannot be opened from Finder.
-- Documents cannot be kept in iCloud Drive or on network drives.
+- Documents cannot be kept in iCloud Drive or on network drives. One that is moved there while it is open, or to the Trash, is closed with a message.
+- Close a document before you copy or move it to another disk: a copy of an open one can be damaged there. If you move an open one, or delete it, the app saves everything in a new document marked “(recovered)”. Moving, renaming and duplicating on the same disk is always safe.
 - Services can use the internet, and can also connect to this Mac and the local network. A firewall blocks all connections to the services from outside.
 - While a document is open, macOS itself listens on port 53 (DNS) on all addresses of the Mac.
 - An app keeps the image versions it was built with. Build it again to update them. There is no way back after a service has upgraded its data, so copy the document first.
@@ -88,6 +89,7 @@ make test
 ./appifier build --automation --output build/check checks/fixture/appifier.yaml
 checks/crash_safety.py "build/check/Appifier Check.app"   # crash safety and ports
 checks/encryption.py "build/check/Appifier Check.app"     # encrypted documents; needs the age tool
+checks/moving.py "build/check/Appifier Check.app"         # moving, copying and deleting documents; also with --encrypted
 checks/network.py "build/check/Appifier Check.app"        # the firewall, being offline, several apps at once
 
 ./appifier build --automation --output build/check examples/paperless/appifier.yaml

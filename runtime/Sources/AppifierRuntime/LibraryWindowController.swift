@@ -106,13 +106,12 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Closing
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        Task {
-            guard let document = document as? LibraryDocument else { return }
-            await document.shutDown()
-            observation?.cancel()
-            logs?.close()
-            document.close()
-        }
+        Task { await (document as? LibraryDocument)?.closeSafely() }
         return false
+    }
+
+    func stop() {
+        observation?.cancel()
+        logs?.close()
     }
 }

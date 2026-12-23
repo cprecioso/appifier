@@ -47,13 +47,13 @@ final class ServicePod: Sendable {
         let services = manifest.services.map { $0.resolving(secrets: library.info.secrets) }
         let memory = UInt64(manifest.vm.memoryMiB) << 20
         let internet = try InternetAccess()
-        let disk = library.disk.path(percentEncoded: false)
+        let libraryDisk = try library.disk(), disk = libraryDisk.path(percentEncoded: false)
 
         let tools = scratch.appending(path: "tools.ext4")
         let bridgeRoot = scratch.appending(path: "bridge.ext4")
         var volumes: [LinuxPod.PodVolume] = [
             .init(name: toolsVolume, source: .diskImage(path: tools, readOnly: true), format: "ext4"),
-            .init(name: dataVolume, source: .diskImage(path: library.disk), format: "ext4"),
+            .init(name: dataVolume, source: .diskImage(path: libraryDisk), format: "ext4"),
         ]
         var modes = [disk: manifest.diskSync.rawValue]
         var base: any VirtualMachineManager = manager(resources: resources, guestSystem: images.guestSystem)

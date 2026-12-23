@@ -30,7 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Called when the app is started or clicked in the Dock without a document.
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
         // Checks have to start the same way every time.
-        if !environment.manifest.automation, let recent = NSDocumentController.shared.recentDocumentURLs.first, (try? recent.checkResourceIsReachable()) == true {
+        if !environment.manifest.automation || ProcessInfo.processInfo.environment["APPIFIER_REOPEN"] != nil, let recent = NSDocumentController.shared.recentDocumentURLs.first, (try? recent.checkResourceIsReachable()) == true,
+            (try? LibraryPackage.checkLocation(recent)) != nil
+        {
             open(recent)
         } else {
             showWelcome()
@@ -58,9 +60,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, willPresentError error: any Error) -> any Error {
         // macOS does not show those.
-        if !error.isCancellation { automation?.record(alert: error as NSError) }
+        if !error.isCancellation { record(error) }
         return error
     }
+
+    func record(_ error: any Error) { automation?.record(alert: error as NSError) }
 
     // MARK: Quitting
 

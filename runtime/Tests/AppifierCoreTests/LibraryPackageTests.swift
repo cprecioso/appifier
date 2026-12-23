@@ -101,4 +101,37 @@ import Testing
         #expect(original.info.id == duplicate.info.id)
         #expect(original.copyIdentifier != duplicate.copyIdentifier)
     }
+
+    @Test func followsADocumentThatIsMoved() async throws {
+        let old = try await create("a.lib"), new = folder.appending(path: "b.lib")
+        let library = try LibraryPackage.open(at: old, manifest: resources.manifest), identifier = library.copyIdentifier
+        try FileManager.default.moveItem(at: old, to: new)
+        _ = try await create("a.lib")
+        let other = try Data(contentsOf: old.appending(path: "Info.json"))
+
+        #expect(library.isAt(new) && !library.isAt(old))
+        #expect(library.copyIdentifier == identifier)
+        try library.record(images: ["db": "postgres:18"])
+        #expect(try String(contentsOf: new.appending(path: "Info.json"), encoding: .utf8).contains("postgres:18"))
+        #expect(try Data(contentsOf: old.appending(path: "Info.json")) == other)
+        #expect(try library.disk().resourceValues(forKeys: [.fileSizeKey]).fileSize == 4)
+        #expect { try LibraryPackage.open(at: new, manifest: resources.manifest) } throws: { "\($0)".contains("already open") }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: new.path(percentEncoded: false)).sorted() == ["Info.json", "data.asif", "lock"])
+    }
+
+    @Test func recoversADeletedDocument() async throws {
+        let url = try await create("a.lib")
+        let library = try LibraryPackage.open(at: url, manifest: resources.manifest)
+        try FileManager.default.removeItem(at: url)
+        _ = try await create("a.lib")
+        #expect(library.url == nil)
+        #expect(throws: UserFacingError.self) { try library.disk() }
+        #expect(throws: (any Error).self) { try library.record(images: ["db": "postgres:18"]) }
+
+        let recovered = try await library.recover()
+        #expect(recovered.lastPathComponent == "a (recovered).lib")
+        #expect(library.isAt(recovered))
+        #expect(try Data(contentsOf: recovered.appending(path: "data.asif")) == Data("disk".utf8))
+        #expect { try LibraryPackage.open(at: recovered, manifest: resources.manifest) } throws: { "\($0)".contains("already open") }
+    }
 }
