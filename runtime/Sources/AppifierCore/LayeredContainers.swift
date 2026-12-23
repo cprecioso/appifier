@@ -2,74 +2,38 @@ import Containerization
 import ContainerizationExtras
 import ContainerizationOCI
 import ContainerizationOS
-import CryptoKit
 import Foundation
 import Synchronization
 
-/// Unlocks the disk of an encrypted document inside the virtual machine.
+/// Keeps what containers of an encrypted document change off the Mac's own disk.
 ///
-/// The Mac only ever sees the encrypted disk. `LinuxPod` mounts disks through the
-/// machine's agent, so wrapping that agent is enough to unlock them first, and the
-/// framework stays unpatched. cmd/appifier-guest/disk.go is the other half.
-struct EncryptedDisk: Sendable {
-    enum Action: String { case open, format, scratch }
-
-    static let toolsVolume = "tools"
+/// `LinuxPod` mounts the root of every container from a copy on the Mac, which anyone
+/// could read. It does that through the machine's agent, so wrapping that agent is
+/// enough to put an encrypted scratch disk on top, and the framework stays unpatched.
+struct LayeringVirtualMachineManager: VirtualMachineManager {
     static let dataVolume = "data"
     static let scratchVolume = "scratch"
-    /// Takes no space until it is used, and is deleted when the document closes.
-    static let scratchSize: off_t = 64 << 30
-
-    let key: SymmetricKey
-    /// New disks are formatted. Existing ones never are, whatever is wrong with them.
-    var isNew = false
-
     /// Where `LinuxPod` mounts a volume.
     static func path(of volume: String) -> String { "/run/volumes/\(volume)" }
 
-    /// Makes the file system of a new document.
-    static func format(_ disk: URL, key: SymmetricKey, resources: AppResources, guestSystem: URL, scratch: URL) async throws {
-        let tools = scratch.appending(path: "tools.ext4")
-        try ServicePod.makeToolsDisk(at: tools, resources: resources)
-        let path = disk.path(percentEncoded: false)
-        let manager = DiskSyncVirtualMachineManager(
-            base: UnlockingVirtualMachineManager(base: ServicePod.manager(resources: resources, guestSystem: guestSystem), disk: .init(key: key, isNew: true)),
-            modes: [path: DiskSync.full.rawValue])
-        let pod = try LinuxPod("appifier-format", vmm: manager, vm: VMResources(cpus: 1, memoryInBytes: 512 << 20)) { pod in
-            pod.volumes = [
-                .init(name: toolsVolume, source: .diskImage(path: tools, readOnly: true), format: "ext4"),
-                .init(name: dataVolume, source: .diskImage(path: disk), format: "ext4"),
-            ]
-        }
-        try await pod.create()
-        try await pod.stop()
-    }
-}
-
-struct UnlockingVirtualMachineManager: VirtualMachineManager {
     let base: any VirtualMachineManager
-    let disk: EncryptedDisk
 
     func create(config: some VMCreationConfig) async throws -> any VirtualMachineInstance {
         guard let machine = try await base.create(config: config) as? VZVirtualMachineInstance else {
-            throw UserFacingError("The library could not be unlocked.", detail: "Unexpected type of virtual machine.")
+            throw UserFacingError("The library could not be opened.", detail: "Unexpected type of virtual machine.")
         }
-        return UnlockingVirtualMachine(base: machine, disk: disk)
+        return LayeringVirtualMachine(base: machine)
     }
 }
 
-final class UnlockingVirtualMachine: VirtualMachineInstance {
+final class LayeringVirtualMachine: VirtualMachineInstance {
     private let base: VZVirtualMachineInstance
-    private let disk: EncryptedDisk
     /// Mounts that have to wait for the scratch disk.
     private let waiting = Mutex<[ContainerizationOCI.Mount]>([])
 
-    init(base: VZVirtualMachineInstance, disk: EncryptedDisk) {
-        self.base = base
-        self.disk = disk
-    }
+    init(base: VZVirtualMachineInstance) { self.base = base }
 
-    func dialAgent() async throws -> UnlockingAgent { UnlockingAgent(base: try await base.dialAgent(), machine: self) }
+    func dialAgent() async throws -> LayeringAgent { LayeringAgent(base: try await base.dialAgent(), machine: self) }
 
     var state: VirtualMachineInstanceState { base.state }
     var mounts: [String: [AttachedFilesystem]] { base.mounts }
@@ -78,23 +42,15 @@ final class UnlockingVirtualMachine: VirtualMachineInstance {
     func start() async throws { try await base.start() }
     func stop() async throws { try await base.stop() }
 
-    // MARK: Mounting
-
     fileprivate func mount(_ mount: ContainerizationOCI.Mount, agent: Vminitd) async throws {
-        var mount = mount
         switch mount.destination {
-        case EncryptedDisk.path(of: EncryptedDisk.dataVolume):
-            mount.source = try await unlock(mount.source, disk.isNew ? .format : .open, port: 5001, agent)
-            // Otherwise ext4 fills its unused tables with encrypted zeros: 4 GiB for 256.
-            mount.options.append("noinit_itable")
+        case LayeringVirtualMachineManager.path(of: LayeringVirtualMachineManager.dataVolume):
             do {
                 try await agent.mount(mount)
             } catch {
                 throw UserFacingError("The data in this library is damaged.", detail: "Restore the library from a backup.\n\n\(error)")
             }
-        case EncryptedDisk.path(of: EncryptedDisk.scratchVolume):
-            mount.source = try await unlock(mount.source, .scratch, port: 5002, agent)
-            mount.options.append("noinit_itable")
+        case LayeringVirtualMachineManager.path(of: LayeringVirtualMachineManager.scratchVolume):
             try await agent.mount(mount)
             for root in waiting.withLock({ $0 }) { try await mountLayered(root, agent) }
         case let path where path.hasPrefix("/run/container/") && path.hasSuffix("/rootfs"):
@@ -109,7 +65,7 @@ final class UnlockingVirtualMachine: VirtualMachineInstance {
     /// on the scratch disk. Otherwise it would be readable on the Mac.
     private func mountLayered(_ root: ContainerizationOCI.Mount, _ agent: Vminitd) async throws {
         let name = root.destination.split(separator: "/")[2]  // /run/container/<name>/rootfs
-        let scratch = "\(EncryptedDisk.path(of: EncryptedDisk.scratchVolume))/\(name)"
+        let scratch = "\(LayeringVirtualMachineManager.path(of: LayeringVirtualMachineManager.scratchVolume))/\(name)"
         let (lower, upper, work) = ("/run/lower/\(name)", "\(scratch)/upper", "\(scratch)/work")
         var image = root
         image.destination = lower
@@ -119,56 +75,17 @@ final class UnlockingVirtualMachine: VirtualMachineInstance {
         try await agent.mount(
             .init(type: "overlay", source: "overlay", destination: root.destination, options: ["lowerdir=\(lower)", "upperdir=\(upper)", "workdir=\(work)"]))
     }
-
-    // MARK: Unlocking
-
-    /// Returns the device to mount instead of `device`.
-    private func unlock(_ device: String, _ action: EncryptedDisk.Action, port: UInt32, _ agent: Vminitd) async throws -> String {
-        // Runs in the machine's root, outside any container.
-        let id = "disk-\(action.rawValue)"
-        var process = ContainerizationOCI.Process()
-        process.args = ["\(EncryptedDisk.path(of: EncryptedDisk.toolsVolume))/appifier-guest", "disk", action.rawValue, "\(port)", device]
-        process.cwd = "/"
-        let needed = ["CAP_SYS_ADMIN", "CAP_IPC_LOCK", "CAP_DAC_OVERRIDE", "CAP_SYS_RESOURCE", "CAP_MKNOD"]
-        process.capabilities = .init(bounding: needed, effective: needed, permitted: needed)
-        try await agent.createProcess(
-            id: id, containerID: nil, stdinPort: nil, stdoutPort: nil, stderrPort: nil, ociRuntimePath: nil,
-            configuration: Spec(process: process), options: nil)
-        _ = try await agent.startProcess(id: id, containerID: nil)
-
-        let connection = try await dialWhenReady(port)
-        defer { try? connection.close() }
-        if action != .scratch {
-            try disk.key.withUnsafeBytes { bytes in
-                guard write(connection.fileDescriptor, bytes.baseAddress, bytes.count) == bytes.count else { throw POSIXError.current }
-            }
-        }
-        let answer = try await Task.detached { String(decoding: try connection.readToEnd() ?? Data(), as: UTF8.self) }.value
-        _ = try? await agent.waitProcess(id: id, containerID: nil, timeoutInSeconds: 5)
-        try? await agent.deleteProcess(id: id, containerID: nil)
-        guard answer.hasPrefix("/dev/") else { throw UserFacingError("The library could not be unlocked.", detail: answer) }
-        return answer.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// The program needs a few milliseconds before it listens.
-    private func dialWhenReady(_ port: UInt32) async throws -> FileHandle {
-        for _ in 0..<400 {
-            if let connection = try? await base.dial(port) { return connection }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        return try await base.dial(port)
-    }
 }
 
 /// Passes everything on to the framework's agent, except for mounts.
-struct UnlockingAgent: VirtualMachineAgent {
+struct LayeringAgent: VirtualMachineAgent {
     let base: Vminitd
-    let machine: UnlockingVirtualMachine
+    let machine: LayeringVirtualMachine
 
     func mount(_ mount: ContainerizationOCI.Mount) async throws { try await machine.mount(mount, agent: base) }
 
     func umount(path: String, flags: Int32) async throws {
-        if path == EncryptedDisk.path(of: EncryptedDisk.dataVolume) {
+        if path == LayeringVirtualMachineManager.path(of: LayeringVirtualMachineManager.dataVolume) {
             // Gives space that was freed inside back to the Mac. `LinuxPod` can only do
             // that with the framework's own agent.
             try? await base.sync()

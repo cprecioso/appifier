@@ -69,7 +69,6 @@ final class Libraries {
     var isBusy: Bool { isCreating || !open.isEmpty }
 
     func closeAll() async {
-        creation?.cancel()
         _ = try? await creation?.value
         await withTaskGroup(of: Void.self) { group in
             for library in open { group.addTask { await library.close() } }
@@ -80,8 +79,6 @@ final class Libraries {
 
     private(set) var panel: NewLibraryPanel?
     private var creation: Task<(key: LibraryKey?, isRemembered: Bool), any Error>?
-    /// Shown in the welcome window, because encrypting takes a few seconds.
-    private(set) var creationState: LibrarySession.State?
     /// Keys that this Mac could not save, until the new library opens.
     private var newKeys: [URL: LibraryKey] = [:]
 
@@ -101,23 +98,18 @@ final class Libraries {
             do {
                 try await create(at: url, password: password)
             } catch {
-                if !(error is CancellationError) { await tell(UserFacingError("The library could not be created.", cause: error)) }
+                await tell(UserFacingError("The library could not be created.", cause: error))
             }
         }
     }
 
     func create(at url: URL, password: String?) async throws {
         let creation = Task {
-            try await LibrarySession.createLibrary(at: url, password: password, resources: environment, paths: paths, images: images) { state in
-                Task { @MainActor in if self.isCreating { self.creationState = state } }
-            }
+            try await LibrarySession.createLibrary(at: url, password: password, resources: environment)
         }
         self.creation = creation
-        defer { (self.creation, creationState) = (nil, nil) }
-        if password != nil { creationState = .starting(message: "Creating the library…", detail: "", fraction: nil) }
+        defer { self.creation = nil }
         let (key, isRemembered) = try await creation.value
-        try Task.checkCancellation()
-        if creation.isCancelled { throw CancellationError() }
         if !isRemembered { newKeys[url] = key }
         try await NSDocumentController.shared.openDocument(withContentsOf: url, display: true)
     }

@@ -5,6 +5,7 @@ import glob
 import hmac
 import json
 import os
+import plistlib
 import pty
 import re
 import shutil
@@ -54,12 +55,45 @@ def library_key(library, password, age="age"):
 
 
 def disk_key(key):
-    """HKDF-SHA256, as in LibraryKey.swift."""
-    secret, block, result = hmac.digest(bytes(32), key, "sha256"), b"", b""
-    for number in (1, 2):
-        block = hmac.digest(secret, block + b"appifier disk v1" + bytes([number]), "sha256")
-        result += block
-    return result
+    """HKDF-SHA256, as in LibraryKey.swift. The password of the disk image is this in hex."""
+    return hmac.digest(hmac.digest(bytes(32), key, "sha256"), b"appifier disk v2\x01", "sha256")
+
+
+def attached(app, library):
+    """The disks of an open library, as {device: identity}: its own, and the one for
+    what containers change elsewhere."""
+    folders = [library, os.path.expanduser(f"~/Library/Application Support/{app.bundle_identifier()}/running")]
+    files = {os.path.realpath(path) for folder in folders for path in glob.glob(folder + "/**/*.asif", recursive=True)}
+    files |= {"/.vol/{0.st_dev}/{0.st_ino}".format(os.stat(path)) for path in files}
+    images = plistlib.loads(subprocess.run(["hdiutil", "info", "-plist"], capture_output=True, check=True).stdout)["images"]
+    devices = [image["system-entities"][0]["dev-entry"] for image in images if image["image-path"] in files]
+    return {device: identity(device) for device in devices}
+
+
+def identity(device):
+    """Tells a device from a later one with the same name."""
+    try:
+        status = os.stat(device)
+        return status.st_ino, status.st_ctime
+    except FileNotFoundError:
+        return None
+
+
+def still_attached(disks):
+    return [device for device, before in disks.items() if identity(device) == before]
+
+
+def readable(disks):
+    """Those that another program of this user can read now."""
+    found = []
+    for device in disks:
+        for path in (device, device.replace("/dev/", "/dev/r")):
+            try:
+                os.close(os.open(path, os.O_RDONLY))
+                found.append(path)
+            except OSError:
+                pass
+    return found
 
 
 def spellings(name, data):

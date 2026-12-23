@@ -117,6 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         quitOnTerminationSignal()
+        // After a crash, disks of encrypted libraries can still be attached.
+        Task { await LibrarySession.cleanUp(Libraries.shared.paths) }
         if Libraries.shared.environment.manifest.configuration.automation {
             automation = AutomationServer()
             // Nobody is there to answer the dialogs of macOS.

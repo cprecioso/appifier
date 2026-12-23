@@ -2,11 +2,14 @@
 # You normally run ./appifier, which calls this first.
 
 SUPPORT := build/support
+KATA_VERSION := 3.17.0
+KATA_URL := https://github.com/kata-containers/kata-containers/releases/download/$(KATA_VERSION)/kata-static-$(KATA_VERSION)-arm64.tar.xz
+KERNEL_SHA256 := 67bac9f416af4cdc9b151e4ba4962d6515e0ad7acc53816761cf964aa6af6ea0
 SWIFT_BIN := runtime/.build/release
 
-.PHONY: all builder guest tools linux test clean
+.PHONY: all builder guest tools kernel test clean
 
-all: builder guest tools linux
+all: builder guest tools kernel
 
 builder:
 	@mkdir -p build/bin
@@ -26,9 +29,10 @@ tools:
 	done
 	@cp $(TOOLS:%=$(SWIFT_BIN)/%) build/bin/
 
-# The Linux kernel and mke2fs, from source. Only the first build takes long.
-linux:
-	@linux/build.sh $(SUPPORT)
+# The kernel that Apple's containerization project recommends. It is checked on
+# every build. APPIFIER_KERNEL can name a copy to use instead of downloading it.
+kernel:
+	@scripts/fetch-kernel.sh "$(KATA_URL)" "$(KERNEL_SHA256)" "$(SUPPORT)/vmlinux"
 
 test:
 	go vet ./internal/... ./cmd/appifier

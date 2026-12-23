@@ -22,8 +22,8 @@ package struct LibraryKey: Sendable {
         case web = "appifier web v1"
     }
 
-    /// For dm-crypt, see cmd/appifier-guest/disk.go. Two AES-256 keys, as XTS needs.
-    var diskKey: SymmetricKey { derive("appifier disk v1", count: 64) }
+    /// The password of the disk image. macOS wants text.
+    var diskKey: String { derive("appifier disk v2", count: 32).withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() } }
 
     /// `library` is the document's id, so that nothing can be moved to another one.
     func seal(_ data: Data, for purpose: Purpose, library: UUID) throws -> Data {

@@ -26,6 +26,8 @@ package actor LibrarySession {
     private var pod: ServicePod?
     private var transport: (any FrontendTransport)?
     private var scratch: ScratchDirectory?
+    /// Set while an encrypted document is open.
+    private var disks: EncryptedDisks?
     private var isStopping = false
     /// Of the run that ended last, for encrypted documents.
     private var lastLogs = ""
@@ -81,9 +83,11 @@ package actor LibrarySession {
         try Task.checkCancellation()
 
         set(.starting(message: "Starting…", detail: "", fraction: nil))
-        let scratch = try ScratchDirectory(in: paths.support.appending(path: "running"))
+        let scratch = try await ScratchDirectory.make(in: Self.running(paths))
         self.scratch = scratch
-        let pod = try await ServicePod.boot(resources: resources, images: prepared, library: library, scratch: scratch.url, logs: logDirectory)
+        if let key = library.key { disks = try await EncryptedDisks(library, key: key, resources: resources, folder: scratch.url) }
+        let pod = try await ServicePod.boot(
+            resources: resources, images: prepared, library: library, disks: disks, scratch: scratch.url, logs: logDirectory)
         self.pod = pod
 
         let host = manifest.configuration.frontend.host
@@ -149,18 +153,14 @@ package actor LibrarySession {
     // MARK: Create
 
     /// Makes a new document, encrypted if there is a password. See `LibraryPackage`.
-    package static func createLibrary(
-        at url: URL, password: String?, resources: AppResources, paths: AppPaths, images: ImageLibrary, progress: @escaping @Sendable (State) -> Void
-    ) async throws -> (key: LibraryKey?, isRemembered: Bool) {
-        guard let password else { return try await LibraryPackage.create(at: url, resources: resources) }
-        // The disk is formatted in a virtual machine, because only that sees inside.
-        let guestSystem = try await images.prepareGuestSystem(resources.manifest) { progress(describe($0)) }
-        progress(.starting(message: "Creating the library…", detail: "", fraction: nil))
-        let scratch = try ScratchDirectory(in: paths.support.appending(path: "running"))
-        defer { withExtendedLifetime(scratch) {} }
-        return try await LibraryPackage.create(
-            at: url, resources: resources, encryption: .init(password: password, guestSystem: guestSystem, scratch: scratch.url))
+    @concurrent package static func createLibrary(at url: URL, password: String?, resources: AppResources) async throws -> (key: LibraryKey?, isRemembered: Bool) {
+        try LibraryPackage.create(at: url, resources: resources, password: password)
     }
+
+    /// Cleans up after a crash. Also happens whenever a document is opened.
+    @concurrent package static func cleanUp(_ paths: AppPaths) async { try? await ScratchDirectory.cleanUp(in: running(paths)) }
+
+    private static func running(_ paths: AppPaths) -> URL { paths.support.appending(path: "running") }
 
     // MARK: Stop
 
@@ -188,6 +188,10 @@ package actor LibrarySession {
             try await pod?.stop()
         } catch {
             logger.error("stop failed: \(error)")
+        }
+        if let disks {
+            self.disks = nil
+            if await !disks.detach() { logger.error("the library's disk is still in use") }
         }
         if library.isEncrypted, let pod { lastLogs = pod.recentLogText }
         scratch = nil
@@ -226,29 +230,4 @@ package actor LibrarySession {
         writer.close()
         return (status, lines.value.joined(separator: "\n"))
     }
-}
-
-/// Disks of running containers. Removed when closed, and after a crash by the
-/// next launch.
-private final class ScratchDirectory: Sendable {
-    let url: URL
-    private let lock: FileLock
-
-    init(in parent: URL) throws {
-        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-        Self.removeAbandoned(in: parent)
-        url = parent.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-        guard let lock = try FileLock(at: url.appending(path: "lock")) else { throw CocoaError(.fileLocking) }
-        self.lock = lock
-    }
-
-    private static func removeAbandoned(in parent: URL) {
-        let entries = (try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)) ?? []
-        for entry in entries where (try? FileLock(at: entry.appending(path: "lock"))) != nil {
-            try? FileManager.default.removeItem(at: entry)
-        }
-    }
-
-    deinit { try? FileManager.default.removeItem(at: url) }
 }

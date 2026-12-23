@@ -52,7 +52,6 @@ import Testing
     @Test func derivesTheDiskKey() throws {
         // Libraries become unreadable if this ever changes.
         let key = try #require(LibraryKey(Data((0..<32).map { UInt8($0) })))
-        let hex = key.diskKey.withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() }
-        #expect(hex == "d488bd22b1d072d678a910daba6d01b48c57b727d4d63316b49a30f32b8542bfc04583d3462b8bef1b7df2d6feffcc2e262536031c3ebef3251cb8969712b7ea")
+        #expect(key.diskKey == "9114f50ad3ac9dc2de7554b35e35fb8181f1399438a37888c166265ca20edad2")
     }
 }
