@@ -186,6 +186,12 @@ def main():
         app.send("close")
         app.wait_until_gone()
         check(app.vm_pids() == [], "closing the window stops everything and quits the app")
+
+        app = App(options.app, {"APPIFIER_FIREWALL": "offline"}).launch(library)
+        app.wait_until_running()
+        check_signed_in(app, "opens signed in when the services cannot reach any network")
+        upload(app, "Montevideo")
+        check(has(app, "Montevideo"), "a document can be added then too")
     finally:
         if app.is_alive():
             app.quit()

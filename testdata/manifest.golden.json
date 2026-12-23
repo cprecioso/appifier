@@ -15,7 +15,6 @@
     "cpus": 4,
     "memoryMiB": 4096
   },
-  "internetAccess": false,
   "diskSync": "full",
   "initImage": "",
   "secrets": [

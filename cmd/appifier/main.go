@@ -126,12 +126,8 @@ func describe(result *translate.Result) {
 	for _, service := range m.Services {
 		fmt.Printf("  %-12s %s\n", service.Name, service.Image.Source)
 	}
-	internet := "no internet access"
-	if m.InternetAccess {
-		internet = "internet access"
-	}
-	fmt.Printf("  shows %s port %d; %d MiB of memory; %s; %s disk sync\n",
-		m.Frontend.Service, m.Frontend.Port, m.VM.MemoryMiB, internet, m.DiskSync)
+	fmt.Printf("  shows %s port %d; %d MiB of memory; %s disk sync\n",
+		m.Frontend.Service, m.Frontend.Port, m.VM.MemoryMiB, m.DiskSync)
 	fmt.Printf("  downloads %d MB on first launch\n", result.DownloadBytes/1_000_000)
 	for _, note := range result.Notes {
 		fmt.Println("  note:", note)

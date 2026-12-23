@@ -67,9 +67,10 @@ final class AutomationServer {
         } catch {}  // The script went away.
     }
 
-    private var document: LibraryDocument? { NSDocumentController.shared.documents.first as? LibraryDocument }
-
     private func perform(_ request: [String: Any]) async throws -> Any {
+        // Requests are about the document that was opened first, unless they say which.
+        let documents = NSDocumentController.shared.documents, index = request["document"] as? Int ?? 0
+        let document = documents.indices.contains(index) ? documents[index] as? LibraryDocument : nil
         func argument(_ name: String) throws -> String {
             guard let value = request[name] as? String else { throw UserFacingError("missing \(name)") }
             return value
@@ -78,12 +79,12 @@ final class AutomationServer {
         case "create":
             try await (NSDocumentController.shared as? LibraryDocumentController)?.createLibrary(at: URL(filePath: argument("path")))
         case "state":
-            return await state()
+            return await state(of: document)
         case "javascript":
             guard let webView = document?.windowController?.browser?.webView else { throw UserFacingError("no page") }
             return try await webView.callAsyncJavaScript(argument("code"), contentWorld: .page) ?? NSNull()
         case "screenshot":
-            try await screenshot(to: URL(filePath: argument("path")))
+            try await screenshot(of: document, to: URL(filePath: argument("path")))
         case "crash":
             try await document?.session?.crash(service: argument("service"))
         case "run":
@@ -106,7 +107,7 @@ final class AutomationServer {
         return true
     }
 
-    private func state() async -> [String: Any] {
+    private func state(of document: LibraryDocument?) async -> [String: Any] {
         var result: [String: Any] = ["pid": getpid(), "windows": NSApp.windows.filter(\.isVisible).map(\.title)]
         guard let document, let session = document.session else {
             result["state"] = "none"
@@ -142,7 +143,7 @@ final class AutomationServer {
     }
 
     /// Draws the window, title bar included, without screen recording rights.
-    private func screenshot(to file: URL) async throws {
+    private func screenshot(of document: LibraryDocument?, to file: URL) async throws {
         let controller = document?.windowController
         let window = controller?.window ?? NSApp.windows.first { $0.isVisible }
         guard let frame = window?.contentView?.superview,

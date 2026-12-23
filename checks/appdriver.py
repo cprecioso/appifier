@@ -78,12 +78,27 @@ class App:
             raise AppError(answer["error"])
         return answer["result"]
 
-    def state(self):
-        return self.send("state")
+    def manifest(self):
+        with open(os.path.join(self.bundle, "Contents/Resources/manifest.json")) as file:
+            return json.load(file)
 
-    def javascript(self, code):
+    def document_extension(self):
+        return self.manifest()["app"]["documentExtension"]
+
+    def frontend_service(self):
+        return self.manifest()["frontend"]["service"]
+
+    def frontend_port(self):
+        return self.manifest()["frontend"]["port"]
+
+    # An app can have several documents open. They are counted from 0.
+
+    def state(self, document=0):
+        return self.send("state", document=document)
+
+    def javascript(self, code, document=0):
         """Runs the body of an async function in the page and returns its result."""
-        return self.send("javascript", code=code)
+        return self.send("javascript", code=code, document=document)
 
     def wait_for(self, condition, what, timeout=120, interval=0.25):
         """Waits until condition() returns something true, and returns that."""
@@ -101,9 +116,9 @@ class App:
             time.sleep(interval)
         raise AppError(f"timed out waiting for {what} ({error}); state: {self.state()}")
 
-    def wait_until_running(self, timeout=240):
+    def wait_until_running(self, timeout=240, document=0):
         def running():
-            state = self.state()
+            state = self.state(document)
             if state["state"] == "failed":
                 raise SystemExit("The app failed: " + state["message"])
             return state["state"] == "running" and state

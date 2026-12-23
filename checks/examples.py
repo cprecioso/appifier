@@ -192,7 +192,7 @@ def main():
 
         services = [name for name, status in app.state()["services"].items() if status["phase"].startswith("running")]
         restarts = {name: app.state()["services"][name]["restarts"] for name in services}
-        policies = {service["name"]: service["restart"]["policy"] for service in json.load(open(app.bundle + "/Contents/Resources/manifest.json"))["services"]}
+        policies = {service["name"]: service["restart"]["policy"] for service in app.manifest()["services"]}
         for name in services:
             if policies[name] == "no":
                 step(f"note: {name} has no restart policy, so it is not crashed")
@@ -211,6 +211,13 @@ def main():
         screenshot("reopened")
         step("ok: reopened, still logged in, with everything there")
         step(f"ok: quit in {app.quit():.1f} s")
+
+        app = App(options.app, {"APPIFIER_FIREWALL": "offline"}).launch(library)
+        page = Page(app)
+        app.wait_until_running()
+        example.verify(page)
+        step("ok: everything is also there when the services cannot reach any network")
+        app.quit()
     finally:
         if app.is_alive():
             app.quit()

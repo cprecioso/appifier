@@ -19,7 +19,17 @@ import (
 // Docker, so without this the Mac and its other virtual machines could reach them.
 //
 // The kernel has no IPv6 filter, so IPv6 is switched off on network cards.
-func installFirewall() error {
+//
+// The mode "offline" also drops everything that goes out, for tests.
+func installFirewall(mode string) error {
+	outgoing := []rule{{verdict: verdictAccept}}
+	switch mode {
+	case "install":
+	case "offline":
+		outgoing = []rule{{out: "lo", verdict: verdictAccept}, {verdict: verdictDrop}}
+	default:
+		return fmt.Errorf("unknown firewall mode %q", mode)
+	}
 	cards, err := filepath.Glob("/proc/sys/net/ipv6/conf/*/disable_ipv6")
 	if err != nil {
 		return err
@@ -32,7 +42,7 @@ func installFirewall() error {
 			return fmt.Errorf("switch off IPv6: %w", err)
 		}
 	}
-	return replaceFilterTable()
+	return replaceFilterTable(outgoing)
 }
 
 // The types below are the kernel's binary interface for iptables, from
@@ -109,7 +119,7 @@ type errorTarget struct {
 
 // rule is one line of the table. Empty fields match everything.
 type rule struct {
-	in      string
+	in, out string
 	states  uint32
 	verdict int32
 }
@@ -124,14 +134,19 @@ func (r rule) encode() []byte {
 	// An empty name is the standard target: a plain verdict.
 	target := encode(standardTarget{xtHeader: xtHeader{Size: uint16(binary.Size(standardTarget{}))}, Verdict: r.verdict})
 	entry := iptEntry{}
-	copy(entry.In[:], r.in)
-	for i := range r.in {
-		entry.InMask[i] = 0xff
-	}
-	if r.in != "" {
-		entry.InMask[len(r.in)] = 0xff // the end too, so that "lo" is not "lo1"
-	}
+	matchCard(&entry.In, &entry.InMask, r.in)
+	matchCard(&entry.Out, &entry.OutMask, r.out)
 	return assemble(entry, match, target)
+}
+
+func matchCard(name, mask *[16]byte, card string) {
+	if card == "" {
+		return
+	}
+	copy(name[:], card)
+	for i := range len(card) + 1 { // the end too, so that "lo" is not "lo1"
+		mask[i] = 0xff
+	}
 }
 
 func assemble(entry iptEntry, match, target []byte) []byte {
@@ -148,7 +163,7 @@ func encode(value any) []byte {
 	return buffer.Bytes()
 }
 
-func replaceFilterTable() error {
+func replaceFilterTable(outgoing []rule) error {
 	// The last rule of each chain is its policy.
 	chains := []struct {
 		hook  int
@@ -156,7 +171,7 @@ func replaceFilterTable() error {
 	}{
 		{hookInput, []rule{{in: "lo", verdict: verdictAccept}, {states: stateEstablished | stateRelated, verdict: verdictAccept}, {verdict: verdictDrop}}},
 		{hookForward, []rule{{verdict: verdictDrop}}},
-		{hookOutput, []rule{{verdict: verdictAccept}}},
+		{hookOutput, outgoing},
 	}
 
 	replace := iptReplace{}

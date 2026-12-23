@@ -15,9 +15,7 @@ type Manifest struct {
 	App           App      `json:"app"`
 	Frontend      Frontend `json:"frontend"`
 	VM            VM       `json:"vm"`
-	// InternetAccess gives services a route out. Off means no network card at all.
-	InternetAccess bool     `json:"internetAccess"`
-	DiskSync       DiskSync `json:"diskSync"`
+	DiskSync      DiskSync `json:"diskSync"`
 	// InitImage is the framework's guest system, pinned by digest.
 	InitImage string `json:"initImage"`
 	// Secrets are generated once per document. Their values replace

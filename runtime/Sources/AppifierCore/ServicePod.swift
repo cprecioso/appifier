@@ -40,7 +40,7 @@ final class ServicePod: Sendable {
         let manifest = resources.manifest
         let services = manifest.services.map { $0.resolving(secrets: library.info.secrets) }
         let memory = UInt64(manifest.vm.memoryMiB) << 20
-        let internet = manifest.internetAccess ? try InternetAccess.shared() : .none()
+        let internet = try InternetAccess()
         let disk = library.disk.path(percentEncoded: false)
 
         let manager = DiskSyncVirtualMachineManager(
@@ -89,7 +89,7 @@ final class ServicePod: Sendable {
         do {
             try await pod.startContainer(bridge)
             // Before any service starts, and no service starts without it.
-            if manifest.internetAccess, !isFirewallOff(manifest) { try await result.installFirewall() }
+            if let mode = firewallMode(manifest) { try await result.setUpFirewall(mode) }
         } catch {
             try? await pod.stop()
             throw error
@@ -97,10 +97,10 @@ final class ServicePod: Sendable {
         return result
     }
 
-    private func installFirewall() async throws {
+    private func setUpFirewall(_ mode: String) async throws {
         let output = Observed("")
         let process = try await pod.execInContainer(Self.bridge, processID: "firewall") { process in
-            process.arguments = ["/appifier-guest", "firewall", "install"]
+            process.arguments = ["/appifier-guest", "firewall", mode]
             process.capabilities = .allCapabilities
             process.stderr = LineWriter { line in output.update { $0 += line } }
         }
@@ -112,9 +112,11 @@ final class ServicePod: Sendable {
         }
     }
 
-    /// Tests prove that the firewall matters by also running without it.
-    private static func isFirewallOff(_ manifest: Manifest) -> Bool {
-        manifest.automation && ProcessInfo.processInfo.environment["APPIFIER_FIREWALL"] == "off"
+    /// Always "install", except in tests. Those also prove that the firewall matters
+    /// by running without it (nil), and block the way out as if the Mac was offline.
+    private static func firewallMode(_ manifest: Manifest) -> String? {
+        let mode = manifest.automation ? ProcessInfo.processInfo.environment["APPIFIER_FIREWALL"] : nil
+        return mode == "off" ? nil : mode ?? "install"
     }
 
     /// Container file systems start fresh every time, so flushing them is waste.

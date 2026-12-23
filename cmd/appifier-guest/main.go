@@ -4,7 +4,7 @@
 // static binary, mounted read-only into every container, with these jobs:
 //
 //	forward <vsock port>=<host:port>   bridge the Mac to the web service
-//	firewall install                   refuse connections from outside
+//	firewall install|offline           refuse connections from outside, or all
 //	dial <host:port>                   try to connect, for tests
 //	supervise <config>                 run one service, and restart it
 //	launch <config>                    become the service (used by supervise)
@@ -30,7 +30,7 @@ func main() {
 	case "forward":
 		fatal("%v", forward(argument))
 	case "firewall":
-		if err := installFirewall(); err != nil {
+		if err := installFirewall(argument); err != nil {
 			fatal("%v", err)
 		}
 	case "dial":

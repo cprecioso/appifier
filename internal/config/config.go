@@ -37,7 +37,6 @@ type Config struct {
 	// which replaces that environment variable in every service that sets it and
 	// is available to the compose file as ${NAME}.
 	Secrets  []string `yaml:"secrets"`
-	Internet bool     `yaml:"internet"`
 	DiskSync string   `yaml:"disk_sync"`
 	// DiskGiB is the most a document can hold. It takes no space until it is used,
 	// but cannot change later.

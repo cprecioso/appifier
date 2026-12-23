@@ -24,8 +24,8 @@ func TestDefaults(t *testing.T) {
 	if cfg.Identifier != "local.appifier.my-photos" || cfg.Document.Extension != "myphotoslib" || cfg.Document.TypeName != "My Photos Library" {
 		t.Errorf("wrong names: %+v", cfg)
 	}
-	if cfg.DiskSync != "full" || cfg.Internet {
-		t.Error("the defaults must be the safest disk mode and no internet access")
+	if cfg.DiskSync != "full" {
+		t.Error("the default must be the safest disk mode")
 	}
 }
 

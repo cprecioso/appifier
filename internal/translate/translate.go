@@ -61,10 +61,9 @@ func Translate(ctx context.Context, cfg *config.Config, resolve images.Resolver)
 			DocumentExtension: cfg.Document.Extension,
 			DocumentTypeName:  cfg.Document.TypeName,
 		},
-		VM:             manifest.VM{CPUs: cfg.CPUs, MemoryMiB: cfg.MemoryMiB},
-		InternetAccess: cfg.Internet,
-		DiskSync:       manifest.DiskSync(cfg.DiskSync),
-		Secrets:        append([]string{}, cfg.Secrets...),
+		VM:       manifest.VM{CPUs: cfg.CPUs, MemoryMiB: cfg.MemoryMiB},
+		DiskSync: manifest.DiskSync(cfg.DiskSync),
+		Secrets:  append([]string{}, cfg.Secrets...),
 	}
 	for _, name := range order {
 		m.Services = append(m.Services, translateService(r, cfg, project, project.Services[name], resolved[name]))

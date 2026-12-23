@@ -9,7 +9,6 @@ public struct Manifest: Codable, Sendable {
     public var app: App
     public var frontend: Frontend
     public var vm: VM
-    public var internetAccess: Bool
     public var diskSync: DiskSync
     public var initImage: String
     public var secrets: [String]

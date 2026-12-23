@@ -1,7 +1,0 @@
-name: Appifier Online
-compose: compose.yaml
-secrets: [DB_PASSWORD]
-memory_mib: 1024
-internet: true
-# It only runs psql.
-listens: {schema: []}

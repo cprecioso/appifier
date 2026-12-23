@@ -15,7 +15,6 @@ import Testing
         #expect(manifest.services.map(\.name) == ["broker", "db", "webserver"])
         #expect(manifest.frontend.port == 8000)
         #expect(manifest.diskSync == .full)
-        #expect(manifest.internetAccess == false)
         #expect(manifest.services[2].healthcheck?.retries == 5)
     }
 

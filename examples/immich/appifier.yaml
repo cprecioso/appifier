@@ -4,6 +4,4 @@ name: Immich
 compose: docker-compose.yml
 secrets:
   - DB_PASSWORD
-# To download the machine learning models the first time they are needed.
-internet: true
 memory_mib: 6144

@@ -15,7 +15,6 @@ that is the flush of the whole path, which the check only sees by its duration.
 import argparse
 import os
 import random
-import re
 import shutil
 import tempfile
 import time
@@ -61,12 +60,6 @@ def check_ports(app):
         check(True, text)
 
 
-def check_isolation(app):
-    interfaces = re.findall(r"^\s*(\S+):", shell(app, "cat /proc/net/dev"), re.MULTILINE)
-    check(interfaces == ["lo"], "the services have no network card")
-    check("no" == shell(app, "timeout 3 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' 2>/dev/null && echo yes || echo no"), "the internet is not reachable")
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app")
@@ -80,7 +73,6 @@ def main():
         app.wait_until_running(600)
         check(app.state()["services"]["schema"]["phase"] == "finished(code: 0)", "services started in order, after a health check and a one-time job")
         check_ports(app)
-        check_isolation(app)
         owner = shell(app, "stat -c %U /var/lib/postgresql/18/docker; ps -o user= -C postgres 2>/dev/null | sort -u; touch /inbox/kept; sync")
         check(owner.split()[0] == "postgres", "the database runs as its own user")
 
