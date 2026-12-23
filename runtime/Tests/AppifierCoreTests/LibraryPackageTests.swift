@@ -10,7 +10,9 @@ import Testing
     init() throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "appifier-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try JSONEncoder().encode(ManifestTests.golden()).write(to: folder.appending(path: "manifest.json"))
+        var manifest = try ManifestTests.golden()
+        manifest.encryption = .optional
+        try JSONEncoder().encode(manifest).write(to: folder.appending(path: "manifest.json"))
         for name in ["blank.asif", "empty.asif"] { try Data("disk".utf8).write(to: folder.appending(path: name)) }
         resources = try AppResources(directory: folder)
     }
@@ -67,13 +69,17 @@ import Testing
         #expect { try LibraryPackage.open(at: url, manifest: other) } throws: { "\($0)".contains("different app") }
     }
 
-    @Test func appsThatRequireEncryptionRefuseOthers() async throws {
-        let url = try await create("a.lib")
-        var strict = resources.manifest
-        strict.encryption = .always
-        #expect { try LibraryPackage.open(at: url, manifest: strict) } throws: { "\($0)".contains("not encrypted") }
-        #expect { try LibraryPackage.Lock(url: url, manifest: strict) } throws: { "\($0)".contains("not encrypted") }
-        #expect(try LibraryPackage.Lock(url: url, manifest: resources.manifest) == nil)
+    @Test func appsThatRequireEncryptionOnlyMakeEncryptedDocuments() async throws {
+        let existing = try await create("a.lib"), new = folder.appending(path: "b.lib")
+        var manifest = resources.manifest
+        manifest.encryption = .always
+        try JSONEncoder().encode(manifest).write(to: folder.appending(path: "manifest.json"))
+        let strict = try AppResources(directory: folder)
+        await #expect { try await LibraryPackage.create(at: new, resources: strict) } throws: { "\($0)".contains("needs a password") }
+        #expect(!FileManager.default.fileExists(atPath: new.path(percentEncoded: false)))
+        // Documents from before still open.
+        #expect(try LibraryPackage.Lock(url: existing, manifest: manifest) == nil)
+        _ = try LibraryPackage.open(at: existing, manifest: manifest)
     }
 
     @Test func refusesNewerFormats() async throws {

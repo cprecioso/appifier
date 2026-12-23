@@ -64,8 +64,8 @@ const (
 	EncryptionNever Encryption = "never"
 	// EncryptionOptional asks when a document is made.
 	EncryptionOptional Encryption = "optional"
-	// EncryptionAlways also refuses to open documents that are not encrypted, so
-	// that nobody can slip one in.
+	// EncryptionAlways never makes a document without a password. Existing ones that
+	// are not encrypted still open.
 	EncryptionAlways Encryption = "always"
 )
 

@@ -41,7 +41,16 @@ final class LibraryDocumentController: NSDocumentController {
 
     // MARK: New
 
+    /// From the run loop, and not while a click is still being handled: SwiftUI
+    /// draws nothing new until its button is done, and the dialog runs until the
+    /// user is done. What we add to it would stay blank.
     override func newDocument(_ sender: Any?) {
+        guard panel == nil else { return }
+        RunLoop.main.perform { MainActor.assumeIsolated { self.askForNewLibrary() } }
+    }
+
+    private func askForNewLibrary() {
+        guard panel == nil else { return }
         let app = environment.manifest.app
         let panel = NSSavePanel()
         panel.title = "New \(app.documentTypeName)"

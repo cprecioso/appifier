@@ -69,6 +69,7 @@ final class EncryptionOptionsView: NSStackView, NSOpenSavePanelDelegate {
         alignment = .leading
         spacing = 10
         edgeInsets = NSEdgeInsets(top: 14, left: 20, bottom: 14, right: 20)
+        widthAnchor.constraint(equalToConstant: NewPasswordView.width + 40).isActive = true
         checkbox.state = isRequired ? .on : .off
         checkbox.target = self
         checkbox.action = #selector(toggle)

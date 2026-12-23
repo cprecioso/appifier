@@ -2,7 +2,10 @@
 """End-to-end check of a real Paperless app, driven through its own window.
 
     ./appifier build --automation --output build/check examples/paperless/appifier.yaml
-    checks/paperless.py "build/check/Paperless Check.app" [--encrypted] [--keep <folder>]
+    checks/paperless.py "build/check/Paperless Check.app" [--keep <folder>]
+
+    ./appifier build --automation --output build/check checks/paperless-unencrypted.yaml
+    checks/paperless.py "build/check/Paperless Check.app" --unencrypted
 
 The first run downloads the images.
 """
@@ -130,8 +133,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app")
     parser.add_argument("--keep", help="folder for the library and screenshots, kept afterwards")
-    parser.add_argument("--encrypted", action="store_true", help="use an encrypted library")
-    parser.add_argument("--age", default="age", help="the age tool, for --encrypted")
+    parser.add_argument("--unencrypted", dest="encrypted", action="store_false", help="use a library without encryption, see paperless-unencrypted.yaml")
+    parser.add_argument("--age", default="age", help="the age tool, for encrypted libraries")
     options = parser.parse_args()
     folder = os.path.abspath(options.keep or tempfile.mkdtemp(prefix="appifier-check-"))
     os.makedirs(folder, exist_ok=True)
@@ -141,7 +144,19 @@ def main():
     app = App(options.app).launch()
     try:
         screenshot("welcome")
-        app.send("create", path=library, password=PASSWORD if options.encrypted else None)
+        if options.encrypted:
+            app.click("New ")
+            window = app.wait_for(lambda: app.send("panel-open"), "the save dialog", 20)
+            time.sleep(1)
+            text = " ".join(word["text"] for word in app.read(window))
+            check("Password:" in text and "Repeat:" in text, "the dialog for a new library asks for a password")
+            for password, repeated in [("", ""), ("short", "short"), (PASSWORD, PASSWORD + "x")]:
+                answer = app.send("fill-panel", path=library, password=password, repeated=repeated)
+                check(answer["problem"] and app.send("panel-open") and not os.path.exists(library), "it refuses a bad password and stays open")
+            check(app.send("fill-panel", path=library, password=PASSWORD)["problem"] == "", "it accepts a good password")
+            app.wait_for(lambda: app.state()["state"] != "none", "the library", 900)
+        else:
+            app.send("create", path=library)
         app.wait_until_running(900)
         check(os.path.isdir(library), "a new library was created and Paperless started")
         check(len(app.state()["windows"]) == 1, "the welcome window made way for the library")
@@ -196,7 +211,7 @@ def main():
         app = App(options.app).launch(library)
         app.wait_until_running()
         app.wait_for(lambda: has(app, "Zanzibar") and has(app, "Reykjavik"), "the documents")
-        check(True, "reopened with both documents")
+        check(app.send("dialog") is None, "reopened with both documents, without a question")
         check_signed_in(app, "still signed in")
         check(download(app, first) == original, "the first document is still identical")
 

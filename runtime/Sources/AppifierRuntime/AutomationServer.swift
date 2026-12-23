@@ -81,10 +81,16 @@ final class AutomationServer {
         case "open":
             _ = try await controller?.openDocument(withContentsOf: URL(filePath: argument("path")), display: true)
         case "new-panel":
-            // From the run loop, like a click: the dialog blocks its caller.
-            RunLoop.main.perform { [controller] in MainActor.assumeIsolated { controller?.newDocument(nil) } }
+            controller?.newDocument(nil)
+        case "windows":
+            return NSApp.windows.filter(\.isVisible).map { ["number": $0.windowNumber, "title": $0.title] as [String: Any] }
+        case "click":
+            try click(request)
         case "panel-open":
             return controller?.panel?.isVisible == true ? controller?.panel?.windowNumber ?? 0 : 0
+        case "cancel-panel":
+            controller?.panel?.cancel(nil)
+            while controller?.panel != nil { try await Task.sleep(for: .milliseconds(50)) }
         case "fill-panel":
             return try fillPanel(request, to: URL(filePath: argument("path")))
         case "dialog":
@@ -148,6 +154,20 @@ final class AutomationServer {
 
     /// Fills in the dialog for a new document and does what its button does. The
     /// button itself belongs to macOS, in another process, so tests cannot press it.
+    /// Clicks somewhere in a window, with x and y from 0 to 1 from the top left. The
+    /// events take the same way through the app as real ones.
+    private func click(_ request: [String: Any]) throws {
+        guard let window = NSApp.window(withWindowNumber: request["window"] as? Int ?? 0), let x = request["x"] as? Double, let y = request["y"] as? Double
+        else { throw UserFacingError("no window") }
+        let point = NSPoint(x: x * window.frame.width, y: (1 - y) * window.frame.height)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+            if let event { NSApp.postEvent(event, atStart: false) }
+        }
+    }
+
     private func fillPanel(_ request: [String: Any], to url: URL) throws -> Any {
         guard let panel = controller?.panel, panel.isVisible else { throw UserFacingError("no dialog") }
         let options = panel.accessoryView as? EncryptionOptionsView

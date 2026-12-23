@@ -121,6 +121,10 @@ public final class LibraryPackage: Sendable {
     /// its key if it is encrypted, and whether this Mac could save that.
     @discardableResult
     public static func create(at url: URL, resources: AppResources, encryption: Encryption? = nil) async throws -> (key: LibraryKey?, isRemembered: Bool) {
+        // Whatever went wrong before this: never without a password then.
+        guard encryption != nil || resources.manifest.encryption != .always else {
+            throw UserFacingError("“\(url.lastPathComponent)” needs a password.", detail: "\(resources.manifest.app.name) encrypts every new library.")
+        }
         try checkLocation(url.deletingLastPathComponent())
         let files = FileManager.default
         guard !files.fileExists(atPath: url.path(percentEncoded: false)) else {
@@ -222,10 +226,6 @@ public final class LibraryPackage: Sendable {
         }
         guard header.app == manifest.app.identifier else {
             throw UserFacingError("“\(name)” belongs to a different app.", detail: "It was made by \(header.app).")
-        }
-        // Otherwise someone could replace a document with one that is not encrypted.
-        guard header.format == Info.encryptedFormat || manifest.encryption != .always else {
-            throw UserFacingError("“\(name)” is not encrypted.", detail: "\(manifest.app.name) only opens encrypted libraries.")
         }
         return (folder, data)
     }

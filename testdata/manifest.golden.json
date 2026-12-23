@@ -16,7 +16,7 @@
     "memoryMiB": 4096
   },
   "diskSync": "full",
-  "encryption": "optional",
+  "encryption": "always",
   "initImage": "",
   "secrets": [
     "PAPERLESS_SECRET_KEY",
