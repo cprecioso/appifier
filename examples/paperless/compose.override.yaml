@@ -4,10 +4,10 @@ services:
   webserver:
     environment:
       # Makes this account when the document has none yet.
-      PAPERLESS_ADMIN_USER: ${PAPERLESS_ADMIN_USER}
+      PAPERLESS_ADMIN_USER: admin
       PAPERLESS_ADMIN_PASSWORD: ${PAPERLESS_ADMIN_PASSWORD}
       # Every request is made as this account. If it does not exist, because the
       # document already had another one, Paperless asks to log in as usual.
-      PAPERLESS_AUTO_LOGIN_USERNAME: ${PAPERLESS_ADMIN_USER}
+      PAPERLESS_AUTO_LOGIN_USERNAME: admin
       # Answers the question about update checks with no. Settings can change it.
       PAPERLESS_ENABLE_UPDATE_CHECK: "false"

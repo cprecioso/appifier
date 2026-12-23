@@ -9,11 +9,8 @@ document:
   extension: paperlesslib
   type_name: Paperless Library
 # Every document gets its own. The official env file ships with "change-me" as
-# the key, and nobody has to know the account, see compose.override.yaml.
+# the key, and nobody has to know the password, see compose.override.yaml.
 secrets:
   - PAPERLESS_SECRET_KEY
   - PAPERLESS_ADMIN_PASSWORD
-  - name: PAPERLESS_ADMIN_USER
-    kind: username
-    older_documents: admin  # before this was random
 memory_mib: 4096

@@ -60,8 +60,8 @@ func supportedPaths() []tree.Path {
 // files can use ${APPIFIER_URL} where a service has to know its own address.
 func load(ctx context.Context, cfg *config.Config) (*types.Project, []loader.UnsupportedAttribute, error) {
 	variables := []string{"APPIFIER_URL=" + cfg.URL()}
-	for _, secret := range cfg.Secrets {
-		variables = append(variables, secret.Name+"="+manifest.SecretPlaceholder(secret.Name))
+	for _, name := range cfg.Secrets {
+		variables = append(variables, name+"="+manifest.SecretPlaceholder(name))
 	}
 
 	var unsupported []loader.UnsupportedAttribute

@@ -27,7 +27,7 @@ secrets: [APP_SECRET_KEY]  # variables that get a random value in every document
 
 [examples](examples) has working configs for Paperless, Karakeep, Immich and Memos, all with the official compose files. If a compose file needs changes, list a second one after it (`compose: [docker-compose.yml, compose.override.yaml]`), as [Memos](examples/memos) does. A `.env` file next to the compose file is used too, and `${APPIFIER_URL}` is the address of the page, for services that must know it.
 
-The Paperless example opens without a login, because only the app can reach the page. It signs in with a random username and password, which are kept in the document (`Info.json`). Documents from before that sign in as `admin`. If their account has another name, they still ask to log in, until it is renamed to `admin`.
+The Paperless example opens without a login, because only the app can reach the page. It signs in as `admin`, with a random password that is kept in the document. A document that already has an account with another name still asks to log in, until that account is renamed to `admin`.
 
 `./appifier check <config>` says whether a compose file is supported and, if not, lists every reason. All settings are described in [internal/config/config.go](internal/config/config.go). These matter most:
 

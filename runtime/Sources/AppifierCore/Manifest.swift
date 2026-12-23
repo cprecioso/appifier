@@ -11,7 +11,7 @@ public struct Manifest: Codable, Sendable {
     public var vm: VM
     public var diskSync: DiskSync
     public var initImage: String
-    public var secrets: [Secret]
+    public var secrets: [String]
     /// In start order.
     public var services: [Service]
     public var automation: Bool
@@ -92,14 +92,6 @@ public struct Manifest: Codable, Sendable {
         public var target: String
         public var readOnly: Bool
         public var copyFromImage: Bool
-    }
-
-    public struct Secret: Codable, Sendable {
-        public enum Kind: String, Codable, Sendable { case password, username }
-        public var name: String
-        public var kind: Kind
-        /// For documents from before the app had this secret. Random if empty.
-        public var olderDocuments: String
     }
 
     public struct HostFile: Codable, Sendable {
