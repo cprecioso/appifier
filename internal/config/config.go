@@ -25,6 +25,9 @@ type Config struct {
 	Identifier string   `yaml:"identifier"`
 	Version    string   `yaml:"version"`
 	Document   Document `yaml:"document"`
+	// Icon is an image file with the logo, relative to the config file. Without
+	// it, the logo comes from the image that serves the web page.
+	Icon string `yaml:"icon"`
 	// Frontend is "service:port". Only needed when the choice is ambiguous.
 	Frontend string `yaml:"frontend"`
 	// Listens corrects which ports a service uses inside its container, for
@@ -175,12 +178,24 @@ func (c *Config) Dir() string { return c.dir }
 func (c *Config) ComposePaths() []string {
 	paths := make([]string, len(c.Compose))
 	for i, path := range c.Compose {
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(c.dir, path)
-		}
-		paths[i] = path
+		paths[i] = c.absolute(path)
 	}
 	return paths
+}
+
+// IconPath is the absolute path of the icon setting, or empty.
+func (c *Config) IconPath() string {
+	if c.Icon == "" {
+		return ""
+	}
+	return c.absolute(c.Icon)
+}
+
+func (c *Config) absolute(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(c.dir, path)
 }
 
 // FrontendTarget splits the frontend setting. Both results are empty when unset.

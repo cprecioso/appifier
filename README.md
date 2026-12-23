@@ -34,11 +34,14 @@ The Paperless example opens without a login, because only the app can reach the 
 | Setting | Default | |
 |---|---|---|
 | `frontend` | the only published port | `service:port` of the web page |
+| `icon` | the app's logo | an image file, such as `logo.svg` |
 | `internet` | `false` | lets the services reach the internet |
 | `disk_sync` | `full` | `fsync` is faster, but a power cut can lose recent changes |
 | `disk_gib` | `256` | the most a document can hold; cannot be changed later |
 | `memory_mib` | `2048` | memory of the virtual machine |
 | `listens` | from the image | corrects the ports of a service, such as `{worker: []}` |
+
+The icon is the app's logo on a white plate. Appifier looks for the logo in the image that serves the web page, by file name (`icon.svg`, `apple-touch-icon.png` and so on), so it asks nobody but the registry that the image comes from. Without a usable logo, the icon shows the first letter of the name. macOS makes the icon of documents from the one of the app.
 
 ## Known limits
 

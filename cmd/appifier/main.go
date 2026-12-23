@@ -9,10 +9,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 
 	"appifier/internal/bundle"
 	"appifier/internal/config"
 	"appifier/internal/images"
+	"appifier/internal/logo"
+	"appifier/internal/manifest"
 	"appifier/internal/translate"
 )
 
@@ -89,12 +92,33 @@ func run(ctx context.Context, arguments []string) error {
 	}
 	result.Manifest.InitImage = initImage.Pinned
 	result.Manifest.Automation = *automation
-	app, err := bundle.Create(ctx, bundle.Support(*support), cfg, result.Manifest, *output)
+	logos, source := findLogos(ctx, cfg, result.Manifest, *support)
+	app, err := bundle.Create(ctx, bundle.Support(*support), cfg, result.Manifest, logos, *output)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Built %s\n", app)
+	if app.Logo != "" {
+		fmt.Printf("  icon: %s (from %s)\n", filepath.Base(app.Logo), source)
+	} else {
+		fmt.Printf("  icon: the letter %.1s, because there is no usable logo in %s; `icon: <file>` in the config sets one\n", cfg.Name, source)
+	}
+	fmt.Printf("Built %s\n", app.Path)
 	return nil
+}
+
+// findLogos returns files that can be the logo, and where they come from. An app
+// without a logo is fine, so problems are only reported.
+func findLogos(ctx context.Context, cfg *config.Config, m *manifest.Manifest, support string) (logos []string, source string) {
+	if cfg.Icon != "" {
+		return []string{cfg.IconPath()}, cfg.Icon
+	}
+	service := m.Services[slices.IndexFunc(m.Services, func(s manifest.Service) bool { return s.Name == m.Frontend.Service })]
+	fmt.Printf("Looking for the logo in %s\n", service.Image.Source)
+	logos, err := logo.Find(ctx, service.Image.Reference, filepath.Join(filepath.Dir(support), "logos"))
+	if err != nil {
+		fmt.Println("  note: could not look for a logo:", err)
+	}
+	return logos, service.Image.Source
 }
 
 func describe(result *translate.Result) {

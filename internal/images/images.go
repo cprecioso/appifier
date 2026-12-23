@@ -2,10 +2,12 @@
 package images
 
 import (
+	"archive/tar"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -89,4 +91,33 @@ func explain(reference string, err error) error {
 		}
 	}
 	return fmt.Errorf("cannot look up image %s: %w", reference, err)
+}
+
+// Layers downloads the layers of a pinned image, from the last one, for as long
+// as visit wants more.
+func Layers(ctx context.Context, pinned string, visit func(layer *tar.Reader) (more bool, err error)) error {
+	ref, err := name.ParseReference(pinned)
+	if err != nil {
+		return err
+	}
+	image, err := remote.Image(ref, remote.WithContext(ctx), remote.WithPlatform(Platform))
+	if err != nil {
+		return explain(pinned, err)
+	}
+	layers, err := image.Layers()
+	if err != nil {
+		return err
+	}
+	for _, layer := range slices.Backward(layers) {
+		content, err := layer.Uncompressed()
+		if err != nil {
+			return err
+		}
+		more, err := visit(tar.NewReader(content))
+		content.Close()
+		if !more || err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -23,7 +23,7 @@ runtime:
 	@mkdir -p $(SUPPORT)
 	@# Quiet builds do not say what went wrong, so repeat a failed one.
 	@cd runtime && { xcrun swift build --configuration release --quiet 2>/dev/null || xcrun swift build --configuration release; }
-	@cp $(SWIFT_BIN)/AppifierRuntime $(SWIFT_BIN)/AppifierMakeDisk runtime/runtime.entitlements $(SUPPORT)/
+	@cp $(SWIFT_BIN)/AppifierRuntime $(SWIFT_BIN)/AppifierMakeDisk $(SWIFT_BIN)/AppifierMakeIcon runtime/runtime.entitlements $(SUPPORT)/
 
 # The kernel that Apple's containerization project recommends. It is checked on
 # every build. APPIFIER_KERNEL can name a copy to use instead of downloading it.
