@@ -55,7 +55,11 @@ func writeProject(ctx context.Context, support Support, cfg *config.Config, m *m
 	if err := linkVersions(filepath.Join(project, cfg.Name+".xcodeproj/project.xcworkspace"), "../../../../../../.."); err != nil {
 		return "", err
 	}
-	return makeIcon(ctx, support, filepath.Join(app, "AppIcon.icns"), cfg.Name, logos)
+	layers := filepath.Join(app, "AppIcon.icon/Assets")
+	if err := os.Mkdir(layers, 0o755); err != nil {
+		return "", err
+	}
+	return drawLogo(ctx, support, filepath.Join(layers, "logo.png"), cfg.Name, logos)
 }
 
 // writeTemplates writes what only depends on the settings.

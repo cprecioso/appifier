@@ -17,7 +17,7 @@ guest:
 	@CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o $(SUPPORT)/appifier-guest ./cmd/appifier-guest
 
 # Programs that only run while an app is built. Xcode builds the app itself.
-TOOLS := AppifierMakeDisk AppifierMakeIcon
+TOOLS := AppifierMakeDisk AppifierDrawLogo
 tools:
 	@mkdir -p build/bin
 	@# Quiet builds do not say what went wrong, so repeat a failed one.

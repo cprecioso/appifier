@@ -1,6 +1,8 @@
 # compose.yaml is the official file, unchanged, from
 # https://github.com/usememos/memos/blob/v0.31.0/scripts/compose.yaml
 name: Memos
+accent_color: "#305880"
+accent_color_dark: "#5b97d3"
 compose:
   - compose.yaml
   - compose.override.yaml

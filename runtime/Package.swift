@@ -36,8 +36,8 @@ let package = Package(
             name: "AppifierMakeDisk",
             dependencies: [.product(name: "ContainerizationEXT4", package: "containerization")]
         ),
-        // Build-time tool: draws the icon.
-        .executableTarget(name: "AppifierMakeIcon"),
+        // Build-time tool: draws the logo for the icon.
+        .executableTarget(name: "AppifierDrawLogo"),
         .testTarget(name: "AppifierCoreTests", dependencies: ["AppifierCore"]),
     ]
 )
